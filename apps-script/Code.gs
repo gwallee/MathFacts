@@ -3,7 +3,9 @@
  * Google Apps Script web app, bound to the results Spreadsheet.
  *
  *   doPost  <-  the quiz posts a finished session; we validate it, append a
- *               row, then push a notification to ntfy.
+ *               row and reply at once. The notification goes out separately,
+ *               from sendPendingNotifications() on a timer (see
+ *               installNotifyTrigger), so a hung ntfy never delays the quiz.
  *           <-  the dashboard posts {type:'settings'} to change a kid's
  *               range / problem count / timer.
  *   doGet   ->  the dashboard reads sessions + settings as JSON.
@@ -66,6 +68,11 @@ var CONFIG = {
   // HERE and not in the public page source, it is a real lock.
   PARENT_PIN: '',
 
+  // How often the notification timer runs, once installNotifyTrigger() has
+  // been run by hand. 1 means a result reaches your phone within about a minute.
+  // Allowed: 1, 5, 10, 15 or 30.
+  NOTIFY_EVERY_MINUTES: 1,
+
   MAX_PROBLEMS: 500,              // sanity ceiling on problems per session
   DEFAULT_LIMIT: 400              // rows doGet returns when ?limit is absent
 };
@@ -100,8 +107,11 @@ var HEADERS = [
   'AvgSecPerProblem', // I
   'MissedCount',      // J
   'Missed',           // K - JSON: [{a,b,correct,given,timeout}, ...]
-  'Mode'              // L - '' for a mixed round, or the table drilled, e.g. 12
+  'Mode',             // L - '' for a mixed round, or the table drilled, e.g. 12
+  'Notified'          // M - '' waiting | ISO time sent | 'retry N: why' | 'gave up: why'
+                      //     | 'skipped: ...' | 'n/a ...' (stored before the queue existed)
 ];
+var COL_NOTIFIED = 13;   // M, 1-based
 
 // Focus is appended rather than slotted in before UpdatedAt on purpose: adding
 // a column at the end needs no data shuffling, so an existing Settings tab
@@ -176,14 +186,23 @@ function saveSession_(payload) {
       s.total ? Math.round((s.elapsedSeconds / s.total) * 100) / 100 : 0,
       s.missed.length,
       JSON.stringify(s.missed),
-      s.mode === '' ? '' : s.mode
+      s.mode === '' ? '' : s.mode,
+      ''                                  // Notified: waiting
     ]);
+    var row = sheet.getLastRow();
   } finally {
     lock.releaseLock();
   }
 
-  // A failed push must not make the quiz think the session was lost, so the
-  // row is already safely stored before we try to notify.
+  // Normal path: the timer sends it. Reply now — the quiz no longer waits on
+  // ntfy, which used to hang ~50s and make a stored score look lost.
+  if (notifyTriggerInstalled_()) {
+    return json_({ ok: true, stored: true, queued: true });
+  }
+
+  // No timer installed (installNotifyTrigger never run): notify inline as
+  // before, so results never silently stop arriving. A failed push must not
+  // make the quiz think the session was lost — the row is already stored.
   var pushed = true;
   var pushError = '';
   try {
@@ -194,6 +213,10 @@ function saveSession_(payload) {
     // guesswork before. The row is already stored either way.
     pushError = String(pushErr && pushErr.message ? pushErr.message : pushErr).slice(0, 200);
   }
+  try {
+    sheet.getRange(row, COL_NOTIFIED).setValue(pushed ? new Date().toISOString()
+                                                       : 'failed (inline): ' + pushError);
+  } catch (e) {}
 
   return json_({ ok: true, stored: true, pushed: pushed, pushError: pushError });
 }
@@ -545,6 +568,155 @@ function notify_(s) {
 }
 
 
+/* ------------------------- notification queue ------------------------ */
+
+var NOTIFY_MAX_ATTEMPTS = 5;            // then 'gave up' — about 5 runs of the timer
+var NOTIFY_MAX_AGE_MS = 24 * 3600 * 1000; // never push a result older than a day
+var NOTIFY_RUN_BUDGET_MS = 4 * 60 * 1000; // Apps Script stops a run at 6 minutes
+var NOTIFY_SCAN_ROWS = 200;             // only the tail of Sessions can be waiting
+
+function isWaiting_(status) {
+  var v = String(status == null ? '' : status);
+  return v === '' || v.indexOf('retry ') === 0;
+}
+
+function attemptsSoFar_(status) {
+  var m = /^retry (\d+):/.exec(String(status || ''));
+  return m ? Number(m[1]) : 0;
+}
+
+/**
+ * Run by the timer (installNotifyTrigger). Sends one notification per stored
+ * session that is still waiting, oldest first, and records the outcome in the
+ * Notified column.
+ *
+ * On a failure it stops for this run: the route is down, and every further
+ * attempt could cost another ~50s hang. The row is retried on the next run, up
+ * to NOTIFY_MAX_ATTEMPTS. With NOTIFY_EMAIL set, notify_ already falls back to
+ * email, so a failure here means both routes failed.
+ *
+ * Uses the DOCUMENT lock, not the script lock doPost takes to append rows — a
+ * hung push held under the script lock would stall the kids' uploads again.
+ */
+function sendPendingNotifications() {
+  var lock = LockService.getDocumentLock();
+  if (!lock.tryLock(1000)) return;      // the previous run is still going
+  try {
+    var sheet = getSessionsSheet_();
+    var lastRow = sheet.getLastRow();
+    if (lastRow < 2) return;
+
+    var startRow = Math.max(2, lastRow - NOTIFY_SCAN_ROWS + 1);
+    var values = sheet.getRange(startRow, 1, lastRow - startRow + 1, HEADERS.length).getValues();
+    var began = new Date().getTime();
+
+    for (var i = 0; i < values.length; i++) {
+      var r = values[i];
+      if (!r[0] && !r[3]) continue;                       // blank row
+      if (!isWaiting_(r[COL_NOTIFIED - 1])) continue;
+      if (new Date().getTime() - began > NOTIFY_RUN_BUDGET_MS) return;
+
+      var rowNum = startRow + i;
+      var cell = sheet.getRange(rowNum, COL_NOTIFIED);
+
+      var received = new Date(cellToIso_(r[1]) || cellToIso_(r[0])).getTime();
+      if (isFinite(received) && new Date().getTime() - received > NOTIFY_MAX_AGE_MS) {
+        cell.setValue('skipped: older than a day');
+        continue;
+      }
+
+      try {
+        notify_(sessionFromRow_(r));
+        cell.setValue(new Date().toISOString());
+      } catch (err) {
+        var why = String(err && err.message ? err.message : err).slice(0, 150);
+        var n = attemptsSoFar_(r[COL_NOTIFIED - 1]) + 1;
+        cell.setValue(n >= NOTIFY_MAX_ATTEMPTS ? 'gave up: ' + why : 'retry ' + n + ': ' + why);
+        return;
+      }
+    }
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** The shape notify_ wants, rebuilt from a Sessions row. */
+function sessionFromRow_(r) {
+  var missed = [];
+  try { missed = JSON.parse(String(r[10] || '[]')); } catch (e) {}
+  if (!Array.isArray(missed)) missed = [];
+  return {
+    student: String(r[3] || r[2] || ''),
+    score: Number(r[4]) || 0,
+    total: Number(r[5]) || 0,
+    elapsedSeconds: Number(r[7]) || 0,
+    mode: normalizeFocus_(r[11]),
+    missed: missed.map(cleanMiss_).filter(function (m) { return m !== null; })
+  };
+}
+
+/**
+ * Editor > pick installNotifyTrigger > Run, ONCE (approve the new permission).
+ * Safe to run again: it replaces any existing timer rather than adding one.
+ */
+function installNotifyTrigger() {
+  removeNotifyTrigger();
+  var every = [1, 5, 10, 15, 30].indexOf(Number(CONFIG.NOTIFY_EVERY_MINUTES)) !== -1
+    ? Number(CONFIG.NOTIFY_EVERY_MINUTES) : 1;
+  ScriptApp.newTrigger('sendPendingNotifications').timeBased().everyMinutes(every).create();
+  CacheService.getScriptCache().remove('notifyTrigger');
+  Logger.log('Notification timer installed: every ' + every + ' minute(s).');
+}
+
+/** Editor > removeNotifyTrigger > Run, to go back to notifying inside doPost. */
+function removeNotifyTrigger() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'sendPendingNotifications') ScriptApp.deleteTrigger(t);
+  });
+  CacheService.getScriptCache().remove('notifyTrigger');
+}
+
+/**
+ * Is the timer in place? Cached for 10 minutes: asking ScriptApp on every
+ * upload would add latency, and a timer is rarely removed.
+ */
+function notifyTriggerInstalled_() {
+  var cache = CacheService.getScriptCache();
+  var hit = cache.get('notifyTrigger');
+  if (hit !== null && hit !== undefined) return hit === '1';
+  var on = false;
+  try {
+    on = ScriptApp.getProjectTriggers().some(function (t) {
+      return t.getHandlerFunction() === 'sendPendingNotifications';
+    });
+  } catch (e) {
+    on = false;    // not yet authorized for triggers: behave as before
+  }
+  cache.put('notifyTrigger', on ? '1' : '0', 600);
+  return on;
+}
+
+/** For the dashboard: is the queue running, and is anything stuck? */
+function notifyStatus_(sheet) {
+  var out = { timer: notifyTriggerInstalled_(), waiting: 0, gaveUp: 0, lastError: '' };
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return out;
+  var startRow = Math.max(2, lastRow - 49);
+  var col = sheet.getRange(startRow, COL_NOTIFIED, lastRow - startRow + 1, 1).getValues();
+  col.forEach(function (c) {
+    var v = String(c[0] == null ? '' : c[0]);
+    if (isWaiting_(v)) out.waiting++;
+    if (v.indexOf('gave up: ') === 0 || v.indexOf('failed (inline): ') === 0) {
+      out.gaveUp++;
+      out.lastError = v;
+    } else if (v.indexOf('retry ') === 0) {
+      out.lastError = v;
+    }
+  });
+  return out;
+}
+
+
 /**
  * Editor > pick testConnectivity > Run, then read the log.
  *
@@ -634,6 +806,7 @@ function doGet(e) {
       sessions: sessions,
       settings: readSettings_(),
       pinRequired: !!CONFIG.PARENT_PIN,
+      notify: notifyStatus_(sheet),
       topicConfigured: topicConfigured_(),
       // Handed to the dashboard so it can link to the Sheet. Deliberately
       // served from here rather than written into config.js, which is public
@@ -662,11 +835,25 @@ function getSessionsSheet_() {
     // Keep the ISO timestamps as plain text so Sheets does not quietly
     // reformat them into locale date values on the way back out.
     sh.getRange('A:B').setNumberFormat('@');
+    sh.getRange('M:M').setNumberFormat('@');
     return sh;
   }
 
   migrateSessionsSheet_(sh);
+
+  // Rows stored before the Notified column existed were notified (or not)
+  // back then. Without this the timer would see them all as waiting.
+  var hadNotified = String(sh.getRange(1, COL_NOTIFIED).getValue()) === 'Notified';
   ensureHeaders_(sh, HEADERS);
+  if (!hadNotified) {
+    var last = sh.getLastRow();
+    if (last > 1) {
+      var fill = [];
+      for (var i = 2; i <= last; i++) fill.push(['n/a (before the notify queue)']);
+      sh.getRange(2, COL_NOTIFIED, fill.length, 1).setValues(fill);
+    }
+    sh.getRange('M:M').setNumberFormat('@');
+  }
   return sh;
 }
 
@@ -860,7 +1047,10 @@ function testNotification() {
   });
 }
 
-/** Editor > pick testAppendRow > Run. Writes one fake session and pushes. */
+/**
+ * Editor > pick testAppendRow > Run. Writes one fake session. With the timer
+ * installed it is pushed on the next run (or run sendPendingNotifications).
+ */
 function testAppendRow() {
   var fake = {
     postData: {

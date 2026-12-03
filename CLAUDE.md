@@ -16,7 +16,7 @@ dependencies, GitHub Pages, Add to Home Screen.
 quiz (index.html) --POST session--> Apps Script doPost --> Sessions tab
                   --GET  settings-->            doGet   <-- Settings tab
                                         |
-                                        +--UrlFetchApp--> ntfy.sh --> Brian's phone
+          time-driven trigger: sendPendingNotifications --UrlFetchApp--> ntfy.sh --> phone
 dashboard.html    --GET  all-------->            doGet   <-- both tabs
                   --POST settings--->            doPost  --> Settings tab
 ```
@@ -95,8 +95,20 @@ in or out.
   shows each kid's `?student=` link for texting to them.
 - `apps-script/Code.gs` — the copy to paste into the Apps Script editor.
   - `doPost` branches on `payload.type`: `'settings'` → validate + rewrite the
-    `Settings` tab; anything else → a session (validate → append → push to ntfy, where
-    a push failure never fails the store).
+    `Settings` tab; anything else → a session (validate → append → **reply at once**).
+  - **Notification queue (v1.8):** the push is sent by `sendPendingNotifications()`,
+    run by a time-driven trigger that `installNotifyTrigger()` creates (run by hand,
+    once; every `NOTIFY_EVERY_MINUTES`, default 1). It walks the last 200 rows for a
+    waiting `Notified` cell, oldest first, stops the run at the first failure (each
+    failure can be a ~50s hang), retries on later runs up to 5 times, skips rows over
+    a day old, and holds the **document** lock — never the script lock doPost appends
+    under, or a hung push would stall uploads again. If no trigger exists
+    (`notifyTriggerInstalled_`, cached 10 min), doPost notifies inline as before, so
+    results never silently stop. The upgrade marks existing rows `n/a …` so history is
+    not re-pushed. `ScriptApp` needs a new permission: **approve it in the editor
+    (run installNotifyTrigger) before deploying the version**, or the web app can
+    fail every request. `doGet` returns `notify: {timer, waiting, gaveUp, lastError}`
+    for the dashboard banner.
   - `doGet` returns sessions + settings; `?settings=1` returns settings only (what the
     quiz asks for on every open); `?ping=1` is a health check.
   - Sessions are accepted by student **key or display name**, and only for a kid that
@@ -139,6 +151,9 @@ Accuracy | ElapsedSeconds | AvgSecPerProblem | MissedCount | Missed`
   was typed (`''` if nothing; always `''` before v1.6).
 - `Mode` (column L) is `''` for a mixed round or the table drilled (e.g. `7`).
 - `ElapsedSeconds` is answering time from v1.6, wall-clock (incl. pauses) before.
+- `Notified` (column M, v1.8): `''` waiting, ISO time sent, `retry N: why`,
+  `gave up: why`, `skipped: older than a day`, `failed (inline): why` (no trigger),
+  `n/a (before the notify queue)`.
 
 **`Settings`** — `Key | Name | MinFactor | MaxFactor | ProblemsPerSession |
 SecondsPerProblem | UpdatedAt | Focus`
@@ -181,7 +196,8 @@ Hard-won detail, all of it seen in one evening:
   fastest way to tell a config fault from a network one. The Executions panel shows
   the real exception; the quiz screen never will.
 
-**Known, accepted, not yet fixed.** Measured about one ntfy failure in three. Brian
+**Fixed in v1.8 by the notification queue (above).** The history, for context:
+measured about one ntfy failure in three. Brian
 runs `'ntfy'` with `NOTIFY_EMAIL` set, so he always gets the result — but each
 failure still costs the 50s hang, which outlasts the quiz's 12s timeout, so roughly
 one session in three shows the kid "could not send" on a score that stored fine. He
@@ -268,6 +284,8 @@ git push origin main && git push origin main:gh-pages
   dashboard keeps the last good reply in `localStorage['mathfacts_dash_data_v1']`
   and shows it when offline or the script fails, and registers the SW itself; one
   version number (see sw.js).
+- v1.8 (2026-12-03): notifications sent from a timer instead of inside doPost
+  (`Notified` column, retries, dashboard banner); README brought up to date.
 - Known, not fixed (from the v1.6 review): `SCRIPT_URL` is public in config.js, so
   with `PARENT_PIN` empty anyone can read all sessions and edit settings. Not requested, do not add unless asked: adaptive/weighted problem
   selection, division or other operations, login, per-kid notification topics.

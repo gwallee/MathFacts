@@ -225,6 +225,7 @@ var PIN_REQUIRED = false;
 var STALE_SCRIPT = false;  // the deployed Apps Script predates the Settings tab
 var SHEET_URL = '';        // handed over by the Apps Script, not stored in the repo
 var TOPIC_OK = true;       // false = the script still has the placeholder topic
+var NOTIFY = null;         // {timer, waiting, gaveUp, lastError}; null on an older script
 
 function el(id) { return document.getElementById(id); }
 function esc(s) {
@@ -279,6 +280,7 @@ function applyData(data) {
               (window.MATH_CONFIG && window.MATH_CONFIG.SHEET_URL) || '';
   // undefined on an older script; only false is a real "not configured"
   TOPIC_OK = (data.topicConfigured === undefined) ? true : !!data.topicConfigured;
+  NOTIFY = data.notify || null;
 
   var keys = studentKeys();
   if (!ACTIVE || keys.indexOf(ACTIVE) === -1) ACTIVE = keys[0] || '';
@@ -979,6 +981,25 @@ function render() {
             'Fix: Apps Script editor &rarr; set <code>NTFY_TOPIC</code> near the top ' +
             '&rarr; <b>Deploy &rarr; Manage deployments &rarr; pencil &rarr; New ' +
             'version</b>.</div>';
+  }
+
+  if (NOTIFY && NOTIFY.gaveUp) {
+    html += '<div class="err" style="margin-bottom:16px">' +
+            '<b>' + NOTIFY.gaveUp + ' recent result' + (NOTIFY.gaveUp > 1 ? 's were' : ' was') +
+            ' never sent to your phone.</b> The scores are stored and shown here; only the ' +
+            'notification failed. Last error: <code>' + esc(NOTIFY.lastError.slice(0, 160)) +
+            '</code><br>Run <code>testConnectivity</code> in the Apps Script editor to see why.' +
+            '</div>';
+  } else if (NOTIFY && NOTIFY.timer && NOTIFY.waiting > 2) {
+    html += '<div class="empty" style="margin-bottom:16px;text-align:left">' +
+            NOTIFY.waiting + ' notifications are waiting to go out' +
+            (NOTIFY.lastError ? ' (<code>' + esc(NOTIFY.lastError.slice(0, 120)) + '</code>)' : '') +
+            '. They retry automatically every few minutes.</div>';
+  } else if (NOTIFY && !NOTIFY.timer) {
+    html += '<div class="empty" style="margin-bottom:16px;text-align:left">' +
+            '<b>Notification timer not installed.</b> Results are still sent, but during the ' +
+            'upload, so a slow ntfy keeps the kids waiting. Fix: Apps Script editor &rarr; pick ' +
+            '<code>installNotifyTrigger</code> &rarr; Run, once.</div>';
   }
 
   if (!sessions.length) {
