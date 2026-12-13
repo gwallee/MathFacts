@@ -108,10 +108,14 @@ var HEADERS = [
   'MissedCount',      // J
   'Missed',           // K - JSON: [{a,b,correct,given,timeout}, ...]
   'Mode',             // L - '' for a mixed round, or the table drilled, e.g. 12
-  'Notified'          // M - '' waiting | ISO time sent | 'retry N: why' | 'gave up: why'
+  'Notified',         // M - '' waiting | ISO time sent | 'retry N: why' | 'gave up: why'
                       //     | 'skipped: ...' | 'n/a ...' (stored before the queue existed)
+  'Coins'             // N - Chore Bank coins: '' waiting | '+19 coins: ...' sent
+                      //     | 'not sent: ...' (refused, never retried) | 'retry N: why'
+                      //     | 'gave up: why' | 'skipped: ...' | 'n/a ...'
 ];
 var COL_NOTIFIED = 13;   // M, 1-based
+var COL_COINS = 14;      // N, 1-based
 
 // Focus is appended rather than slotted in before UpdatedAt on purpose: adding
 // a column at the end needs no data shuffling, so an existing Settings tab
@@ -187,7 +191,8 @@ function saveSession_(payload) {
       s.missed.length,
       JSON.stringify(s.missed),
       s.mode === '' ? '' : s.mode,
-      ''                                  // Notified: waiting
+      '',                                 // Notified: waiting
+      payload.test === true ? 'n/a (test row)' : ''   // Coins: waiting (a test row earns nothing)
     ]);
     var row = sheet.getLastRow();
   } finally {
@@ -199,6 +204,10 @@ function saveSession_(payload) {
   if (notifyTriggerInstalled_()) {
     return json_({ ok: true, stored: true, queued: true });
   }
+
+  // No timer: send this session's coins here. Chore Bank answers in well under
+  // a second, and a failure only leaves the cell for a later attempt.
+  try { sendPendingCoins_(sheet, row); } catch (coinErr) {}
 
   // No timer installed (installNotifyTrigger never run): notify inline as
   // before, so results never silently stop arriving. A failed push must not
@@ -606,6 +615,9 @@ function sendPendingNotifications() {
     var lastRow = sheet.getLastRow();
     if (lastRow < 2) return;
 
+    // Coins first: Chore Bank is quick and reliable, ntfy can hang ~50s.
+    try { sendPendingCoins_(sheet); } catch (coinErr) {}
+
     var startRow = Math.max(2, lastRow - NOTIFY_SCAN_ROWS + 1);
     var values = sheet.getRange(startRow, 1, lastRow - startRow + 1, HEADERS.length).getValues();
     var began = new Date().getTime();
@@ -714,6 +726,133 @@ function notifyStatus_(sheet) {
     }
   });
   return out;
+}
+
+
+/* ------------------------- Chore Bank coins -------------------------- */
+//
+// Each stored session earns coins in Chore Bank (the family chore app), which
+// keeps every balance and applies the daily cap and bonuses. This script only
+// reports the session. The token can't go in the quiz (it is public on GitHub
+// Pages), so it lives in this project's Script Properties, which survive
+// pasting a fresh copy of this file:
+//   Project Settings (gear) > Script properties > Add
+//     CHOREBANK_TOKEN  the MATHFACTS_TOKEN line from Chore Bank's secrets.local.txt
+//     CHOREBANK_URL    optional; defaults to the address below
+// No token = coins are not sent (cells stay waiting and are skipped after a day).
+// Then run testChoreBank() once from the editor.
+
+var CHOREBANK_DEFAULT_URL = 'https://chorebank.chorebank.workers.dev';
+var COINS_PER_SESSION = 10;   // a perfect round; scaled by accuracy
+var COINS_MAX_ATTEMPTS = 5;
+
+function choreBank_() {
+  var props = PropertiesService.getScriptProperties();
+  var token = String(props.getProperty('CHOREBANK_TOKEN') || '').trim();
+  if (!token) return null;
+  var url = String(props.getProperty('CHOREBANK_URL') || CHOREBANK_DEFAULT_URL).trim().replace(/\/+$/, '');
+  return { url: url, token: token };
+}
+
+/** What Chore Bank's POST /api/coins/earn wants, from a Sessions row. */
+function coinsPayload_(r) {
+  var key = String(r[2] || '').trim().toLowerCase();
+  var ts = cellToIso_(r[0]);
+  var score = Number(r[4]) || 0;
+  var total = Number(r[5]) || 0;
+  var accuracy = total ? Math.min(1, Math.max(0, score / total)) : 0;
+  return {
+    kid_id: key,
+    source: 'session',
+    session_id: 'mf-' + key + '-' + ts,   // (studentKey, timestamp) is one session here too
+    amount: Math.round(COINS_PER_SESSION * accuracy),
+    problems: total,
+    seconds: Math.round(Number(r[7]) || 0),
+    accuracy: Math.round(accuracy * 1000) / 1000,
+    timestamp: ts
+  };
+}
+
+/**
+ * Sends one session. Returns the text for the Coins cell, or throws when it is
+ * worth trying again (network trouble, Chore Bank down). A refusal (4xx, e.g.
+ * a kid who isn't in Chore Bank) is final: the same request would get the
+ * same answer.
+ */
+function sendCoins_(cb, r) {
+  var res = UrlFetchApp.fetch(cb.url + '/api/coins/earn', {
+    method: 'post',
+    contentType: 'application/json',
+    headers: { Authorization: 'Bearer ' + cb.token },
+    payload: JSON.stringify(coinsPayload_(r)),
+    muteHttpExceptions: true,     // checked below, never swallowed
+    followRedirects: false
+  });
+  var code = res.getResponseCode();
+  var body = {};
+  try { body = JSON.parse(res.getContentText()); } catch (e) {}
+  if (code === 200) {
+    var n = Number(body.coins) || 0;
+    return (n > 0 ? '+' + n : '0') + ' coins: ' + String(body.message || '').slice(0, 120);
+  }
+  var why = 'HTTP ' + code + (body.error ? ': ' + String(body.error).slice(0, 120) : '');
+  if (code >= 400 && code < 500 && code !== 408 && code !== 429) return 'not sent: ' + why;
+  throw new Error(why);
+}
+
+/**
+ * Sends every waiting session's coins, oldest first (or just onlyRow). Stops
+ * at the first failure that is worth retrying; the next run picks it up.
+ */
+function sendPendingCoins_(sheet, onlyRow) {
+  var cb = choreBank_();
+  if (!cb) return;
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return;
+  var startRow = onlyRow || Math.max(2, lastRow - NOTIFY_SCAN_ROWS + 1);
+  var endRow = onlyRow || lastRow;
+  var values = sheet.getRange(startRow, 1, endRow - startRow + 1, HEADERS.length).getValues();
+
+  for (var i = 0; i < values.length; i++) {
+    var r = values[i];
+    if (!r[0] && !r[3]) continue;                       // blank row
+    var status = r[COL_COINS - 1];
+    if (!isWaiting_(status)) continue;
+    var cell = sheet.getRange(startRow + i, COL_COINS);
+
+    // Chore Bank counts a session on the day it arrives, so a late one would
+    // land on the wrong day (and could break or fake a streak).
+    var received = new Date(cellToIso_(r[1]) || cellToIso_(r[0])).getTime();
+    if (isFinite(received) && new Date().getTime() - received > NOTIFY_MAX_AGE_MS) {
+      cell.setValue('skipped: older than a day');
+      continue;
+    }
+
+    try {
+      cell.setValue(sendCoins_(cb, r));
+    } catch (err) {
+      var why = String(err && err.message ? err.message : err).slice(0, 150);
+      var n = attemptsSoFar_(status) + 1;
+      cell.setValue(n >= COINS_MAX_ATTEMPTS ? 'gave up: ' + why : 'retry ' + n + ': ' + why);
+      return;
+    }
+  }
+}
+
+/**
+ * Editor > pick testChoreBank > Run, then read the log. Checks the token and
+ * shows each kid's coins; it sends nothing.
+ */
+function testChoreBank() {
+  var cb = choreBank_();
+  if (!cb) { Logger.log('CHOREBANK_TOKEN is not set (Project Settings > Script properties).'); return; }
+  Object.keys(readSettings_()).forEach(function (key) {
+    var res = UrlFetchApp.fetch(cb.url + '/api/coins/status?kid=' + encodeURIComponent(key), {
+      headers: { Authorization: 'Bearer ' + cb.token }, muteHttpExceptions: true
+    });
+    Logger.log(key + '  ->  HTTP ' + res.getResponseCode() + '  ' + res.getContentText().slice(0, 200));
+  });
+  Logger.log('A 404 for a kid means they are not in Chore Bank: their sessions are marked "not sent".');
 }
 
 
@@ -835,7 +974,7 @@ function getSessionsSheet_() {
     // Keep the ISO timestamps as plain text so Sheets does not quietly
     // reformat them into locale date values on the way back out.
     sh.getRange('A:B').setNumberFormat('@');
-    sh.getRange('M:M').setNumberFormat('@');
+    sh.getRange('M:N').setNumberFormat('@');
     return sh;
   }
 
@@ -844,7 +983,18 @@ function getSessionsSheet_() {
   // Rows stored before the Notified column existed were notified (or not)
   // back then. Without this the timer would see them all as waiting.
   var hadNotified = String(sh.getRange(1, COL_NOTIFIED).getValue()) === 'Notified';
+  // Likewise Coins: sessions from before coins existed must not be paid now.
+  var hadCoins = String(sh.getRange(1, COL_COINS).getValue()) === 'Coins';
   ensureHeaders_(sh, HEADERS);
+  if (!hadCoins) {
+    var lastC = sh.getLastRow();
+    sh.getRange('N:N').setNumberFormat('@');
+    if (lastC > 1) {
+      var fillC = [];
+      for (var c = 2; c <= lastC; c++) fillC.push(['n/a (before coins)']);
+      sh.getRange(2, COL_COINS, fillC.length, 1).setValues(fillC);
+    }
+  }
   if (!hadNotified) {
     var last = sh.getLastRow();
     if (last > 1) {
@@ -1060,7 +1210,8 @@ function testAppendRow() {
         score: 18,
         total: 20,
         elapsedSeconds: 161,
-        missed: [{ a: 7, b: 8, given: '54', timeout: false }]
+        missed: [{ a: 7, b: 8, given: '54', timeout: false }],
+        test: true                       // no Chore Bank coins for a fake session
       })
     }
   };

@@ -184,6 +184,29 @@ kept (outlined) with an **Add back** button. You cannot remove the last kid.
 Deleting a kid's row in the Sheet's `Settings` tab works too and now sticks; the script
 no longer puts the original kids back.
 
+### Chore Bank coins
+
+Each finished session also earns coins in Chore Bank, the family chore app, which keeps
+the balances and applies the daily cap and bonuses. A session is worth 10 × accuracy (18/20
+→ 9); Chore Bank then pays the first session of the day in full, the second at half and
+later ones at most 2, and adds the daily and streak bonuses. Only Caleb and Daniel are in
+Chore Bank; Ellie's sessions are marked "not sent" and nothing else changes for her.
+
+To turn it on (once):
+
+1. In the Apps Script editor: **Project Settings** (gear) → **Script properties** →
+   **Add script property**: `CHOREBANK_TOKEN` = the `MATHFACTS_TOKEN=` value from
+   `secrets.local.txt` in the Chore Bank folder on the PC. (A Script property, not CONFIG,
+   so pasting a fresh `Code.gs` doesn't wipe it.)
+2. Paste the new `Code.gs`, re-enter your ntfy topic, **Deploy → Manage deployments → New
+   version**.
+3. Run `testChoreBank` from the editor: the log should show HTTP 200 for Caleb and Daniel.
+
+The Sheet's `Coins` column records each session: `+16 coins: …` when paid, `not sent: …`
+when Chore Bank refused it (never retried), `retry N` / `gave up` if Chore Bank couldn't
+be reached, `skipped: older than a day`. Sessions from before coins say `n/a`.
+`testAppendRow` rows earn nothing.
+
 ### Locking the settings editor (optional)
 
 The dashboard URL is unlisted but not secret. If you want the settings editor locked,
