@@ -199,15 +199,19 @@ function saveSession_(payload) {
     lock.releaseLock();
   }
 
-  // Normal path: the timer sends it. Reply now — the quiz no longer waits on
-  // ntfy, which used to hang ~50s and make a stored score look lost.
-  if (notifyTriggerInstalled_()) {
-    return json_({ ok: true, stored: true, queued: true });
+  // Coins go now, so the score screen can show them. Chore Bank answers in well
+  // under a second; if it can't be reached the cell is left for the timer, and
+  // a second send of the same session is harmless (Chore Bank dedupes it).
+  var coins = null;
+  if (payload.test !== true) {
+    try { coins = sendPendingCoins_(sheet, row); } catch (coinErr) {}
   }
 
-  // No timer: send this session's coins here. Chore Bank answers in well under
-  // a second, and a failure only leaves the cell for a later attempt.
-  try { sendPendingCoins_(sheet, row); } catch (coinErr) {}
+  // Normal path: the timer sends the notification. Reply now — the quiz no
+  // longer waits on ntfy, which used to hang ~50s and make a stored score look lost.
+  if (notifyTriggerInstalled_()) {
+    return json_({ ok: true, stored: true, queued: true, coins: coins });
+  }
 
   // No timer installed (installNotifyTrigger never run): notify inline as
   // before, so results never silently stop arriving. A failed push must not
@@ -227,7 +231,7 @@ function saveSession_(payload) {
                                                        : 'failed (inline): ' + pushError);
   } catch (e) {}
 
-  return json_({ ok: true, stored: true, pushed: pushed, pushError: pushError });
+  return json_({ ok: true, stored: true, pushed: pushed, pushError: pushError, coins: coins });
 }
 
 
@@ -774,10 +778,11 @@ function coinsPayload_(r) {
 }
 
 /**
- * Sends one session. Returns the text for the Coins cell, or throws when it is
- * worth trying again (network trouble, Chore Bank down). A refusal (4xx, e.g.
- * a kid who isn't in Chore Bank) is final: the same request would get the
- * same answer.
+ * Sends one session. Returns { text: for the Coins cell, reply: what the quiz's
+ * score screen shows (null when nothing was paid out or refused) }, or throws
+ * when it is worth trying again (network trouble, Chore Bank down). A refusal
+ * (4xx, e.g. a kid who isn't in Chore Bank) is final: the same request would
+ * get the same answer.
  */
 function sendCoins_(cb, r) {
   var res = UrlFetchApp.fetch(cb.url + '/api/coins/earn', {
@@ -793,22 +798,30 @@ function sendCoins_(cb, r) {
   try { body = JSON.parse(res.getContentText()); } catch (e) {}
   if (code === 200) {
     var n = Number(body.coins) || 0;
-    return (n > 0 ? '+' + n : '0') + ' coins: ' + String(body.message || '').slice(0, 120);
+    return {
+      text: (n > 0 ? '+' + n : '0') + ' coins: ' + String(body.message || '').slice(0, 120),
+      // Only what the score screen needs.
+      reply: { coins: n, balance: Number(body.balance) || 0, streak: Number(body.streak) || 0,
+               counted: !!body.counted, message: String(body.message || '').slice(0, 120) }
+    };
   }
   var why = 'HTTP ' + code + (body.error ? ': ' + String(body.error).slice(0, 120) : '');
-  if (code >= 400 && code < 500 && code !== 408 && code !== 429) return 'not sent: ' + why;
+  if (code >= 400 && code < 500 && code !== 408 && code !== 429) return { text: 'not sent: ' + why, reply: null };
   throw new Error(why);
 }
 
 /**
  * Sends every waiting session's coins, oldest first (or just onlyRow). Stops
  * at the first failure that is worth retrying; the next run picks it up.
+ * Returns Chore Bank's reply for the last session sent (what doPost hands the
+ * quiz for onlyRow), or null.
  */
 function sendPendingCoins_(sheet, onlyRow) {
   var cb = choreBank_();
-  if (!cb) return;
+  if (!cb) return null;
   var lastRow = sheet.getLastRow();
-  if (lastRow < 2) return;
+  if (lastRow < 2) return null;
+  var last = null;
   var startRow = onlyRow || Math.max(2, lastRow - NOTIFY_SCAN_ROWS + 1);
   var endRow = onlyRow || lastRow;
   var values = sheet.getRange(startRow, 1, endRow - startRow + 1, HEADERS.length).getValues();
@@ -829,14 +842,17 @@ function sendPendingCoins_(sheet, onlyRow) {
     }
 
     try {
-      cell.setValue(sendCoins_(cb, r));
+      var sent = sendCoins_(cb, r);
+      cell.setValue(sent.text);
+      last = sent.reply;
     } catch (err) {
       var why = String(err && err.message ? err.message : err).slice(0, 150);
       var n = attemptsSoFar_(status) + 1;
       cell.setValue(n >= COINS_MAX_ATTEMPTS ? 'gave up: ' + why : 'retry ' + n + ': ' + why);
-      return;
+      return null;
     }
   }
+  return last;
 }
 
 /**

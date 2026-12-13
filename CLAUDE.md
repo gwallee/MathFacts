@@ -301,6 +301,11 @@ git push origin main && git push origin main:gh-pages
   Chore Bank (upgrade, inline, timer, 404, retries, day-old skip, duplicates).
   Known: the public /exec URL accepts sessions from anyone, so a fake session could earn
   coins; Chore Bank's daily cap (40) bounds it.
+  Later the same day: doPost now sends the session's coins **inline, timer or not** (after
+  releasing the lock), and returns Chore Bank's reply as `coins: {coins, balance, streak,
+  counted, message}` (null when not sent), which the score screen shows ("🪙 +16 coins!").
+  If Chore Bank can't be reached the cell says `retry 1` and the timer finishes the job; a
+  double send is harmless. `APP_VERSION` v1.9.
 - Known, not fixed (from the v1.6 review): `SCRIPT_URL` is public in config.js, so
   with `PARENT_PIN` empty anyone can read all sessions and edit settings. Not requested, do not add unless asked: adaptive/weighted problem
   selection, division or other operations, login, per-kid notification topics.
