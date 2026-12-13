@@ -120,7 +120,8 @@ in or out.
     already missing from the Sheet is re-seeded once.) Session validation failures
     return `permanent: true`. `PARENT_PIN` (default `''`) optionally gates settings writes — it works
     precisely because it is checked here and not in the public page source.
-  - `testNotification` / `testAppendRow` / `showSettings` are for running by hand.
+  - `testNotification` / `testAppendRow` / `showSettings` / `testChoreBank` are for running
+    by hand. `testAppendRow` sends `test: true`, so its fake row earns no coins.
 - `sw.js` — since v1.7 **`APP_VERSION` in index.html is the only number to bump on
   a deploy.** `CACHE = 'mathfacts-vN'` changes only when sw.js's own caching scheme
   changes: every successful network fetch overwrites the cached copy, so a release
@@ -154,6 +155,9 @@ Accuracy | ElapsedSeconds | AvgSecPerProblem | MissedCount | Missed`
 - `Notified` (column M, v1.8): `''` waiting, ISO time sent, `retry N: why`,
   `gave up: why`, `skipped: older than a day`, `failed (inline): why` (no trigger),
   `n/a (before the notify queue)`.
+- `Coins` (column N, v1.9): Chore Bank coins. `''` waiting, `+N coins: …` sent,
+  `not sent: HTTP 4xx …` (refused, final; e.g. Ellie isn't in Chore Bank), `retry N: why`,
+  `gave up: why`, `skipped: older than a day`, `n/a (before coins)`, `n/a (test row)`.
 
 **`Settings`** — `Key | Name | MinFactor | MaxFactor | ProblemsPerSession |
 SecondsPerProblem | UpdatedAt | Focus`
@@ -286,6 +290,17 @@ git push origin main && git push origin main:gh-pages
   version number (see sw.js).
 - v1.8 (2026-12-03): notifications sent from a timer instead of inside doPost
   (`Notified` column, retries, dashboard banner); README brought up to date.
+- v1.9 (2026-12-13): Chore Bank coins (`gwallee/Chore-Tracker`, see its
+  `MATHFACTS_INTEGRATION.md`). Apps Script only: `sendPendingCoins_` posts each stored
+  session to `POST /api/coins/earn` — from the notify timer, before the ntfy pushes, or
+  inline in doPost when no timer is installed. Token and address in **Script Properties**
+  (`CHOREBANK_TOKEN`, optional `CHOREBANK_URL`), never in CONFIG or the public pages.
+  Amount = `round(10 × accuracy)`; Chore Bank owns the session order, cap and bonuses
+  and dedupes on `session_id = mf-<key>-<timestamp>`. Deliberately no mastery weighting
+  (the quiz stays non-adaptive). Verified with a Node harness of Code.gs against a local
+  Chore Bank (upgrade, inline, timer, 404, retries, day-old skip, duplicates).
+  Known: the public /exec URL accepts sessions from anyone, so a fake session could earn
+  coins; Chore Bank's daily cap (40) bounds it.
 - Known, not fixed (from the v1.6 review): `SCRIPT_URL` is public in config.js, so
   with `PARENT_PIN` empty anyone can read all sessions and edit settings. Not requested, do not add unless asked: adaptive/weighted problem
   selection, division or other operations, login, per-kid notification topics.
