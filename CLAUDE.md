@@ -306,6 +306,11 @@ git push origin main && git push origin main:gh-pages
   counted, message}` (null when not sent), which the score screen shows ("🪙 +16 coins!").
   If Chore Bank can't be reached the cell says `retry 1` and the timer finishes the job; a
   double send is harmless. `APP_VERSION` v1.9.
+- v1.10 (2026-12-13): embedded mode for Chore Bank's **Math Facts** tab (an iframe of
+  `?student=<kid>`). `EMBEDDED` (`self !== top`) hides the Switch button (no earning coins as
+  a sibling), skips service-worker registration, and after a stored score posts
+  `{type:'mathfacts:sent'}` to the parent so Chore Bank refreshes its balance. Storage in the
+  iframe is partitioned, so history/bests there are separate from the home-screen app's.
 - Known, not fixed (from the v1.6 review): `SCRIPT_URL` is public in config.js, so
   with `PARENT_PIN` empty anyone can read all sessions and edit settings. Not requested, do not add unless asked: adaptive/weighted problem
   selection, division or other operations, login, per-kid notification topics.

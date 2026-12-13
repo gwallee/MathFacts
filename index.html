@@ -29,7 +29,7 @@
     --progress:#a78bfa; --progress-track:#1a2338;
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  html,body{margin:0;height:100%}
+  html,body{margin:0;height:100%;touch-action:manipulation}
   body{
     background:var(--bg); color:var(--ink);
     font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;
@@ -288,7 +288,15 @@ var CONFIG = (function () {
 // Shown small on the start screen. THE version number: bump it on every
 // deploy (sw.js no longer needs a matching bump — see its header), so a phone
 // running stale code is obvious rather than mysterious.
-var APP_VERSION = 'v1.9';
+var APP_VERSION = 'v1.10';
+
+// Running inside another page — Chore Bank's Math Facts tab. There, the kid is
+// already logged in to Chore Bank as themselves, so the quiz stays on the kid in
+// the URL (no "Not you? Switch": that would let one brother earn coins as the
+// other) and tells Chore Bank when a score is sent so its coin balance updates.
+var EMBEDDED = (function () {
+  try { return window.self !== window.top; } catch (e) { return true; }
+})();
 
 var PENDING_KEY = 'mathfacts_pending_v1';
 var REJECTED_KEY = 'mathfacts_rejected_v1';   // scores the server refused for good
@@ -635,7 +643,7 @@ function paintStart() {
     ' &middot; ' + me.secondsPerProblem + ' seconds each';
   el('counter').textContent = '1 / ' + me.problemsPerSession;
   el('ringNum').textContent = String(me.secondsPerProblem);
-  el('switchBtn').hidden = (Object.keys(STUDENTS).length < 2);
+  el('switchBtn').hidden = EMBEDDED || (Object.keys(STUDENTS).length < 2);
 
   var list = historyFor(histKey(studentKey, me.focus));
   var rec = el('record');
@@ -1037,6 +1045,16 @@ function coinsHtml(c) {
 var sending = {};                 // timestamp -> true while a POST is in flight
 var onScreen = '';                // timestamp of the score the status box is about
 
+/**
+ * Embedded in Chore Bank: say a score was stored, so it refreshes the coins
+ * shown around the quiz. Carries no data — Chore Bank reads the balance from
+ * its own server — so it is safe to post to any parent.
+ */
+function tellHost() {
+  if (!EMBEDDED) return;
+  try { window.parent.postMessage({ type: 'mathfacts:sent' }, '*'); } catch (e) {}
+}
+
 function deliver(payload, isRetry) {
   if (!urlLooksSet()) {
     queuePending(payload);
@@ -1061,6 +1079,7 @@ function deliver(payload, isRetry) {
     delete sending[payload.timestamp];
     dropPending(payload.timestamp);
     status('sent', 'Score sent to your parent. ✅' + coinsHtml(data && data.coins));
+    tellHost();
     flushPending();
   }).catch(function (err) {
     delete sending[payload.timestamp];
@@ -1252,7 +1271,10 @@ document.addEventListener('visibilitychange', function () {
   flushPending();
   refreshSettings();
 
-  if ('serviceWorker' in navigator) {
+  // Not inside Chore Bank: there the quiz is reloaded from the network each
+  // time the tab is opened, and a service worker in an embedded page only adds
+  // a second, separately cached copy of the app.
+  if ('serviceWorker' in navigator && !EMBEDDED) {
     navigator.serviceWorker.register('sw.js').catch(function () {});
   }
 })();
