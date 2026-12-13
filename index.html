@@ -138,6 +138,9 @@
   .status.failed{background:#3a1c1c;color:#ffc9c9}
   /* The reason is for the parent, not the kid - small and out of the way. */
   .status .why{display:block;margin-top:9px;font-size:12px;opacity:.7;font-family:ui-monospace,Menlo,Consolas,monospace}
+  .status .coins{display:block;margin-top:10px;padding-top:10px;border-top:1px solid rgba(143,240,196,.25);color:#ffd866;font-size:18px;font-weight:700}
+  .status .coins small{display:block;font-size:13px;font-weight:400;color:#8ff0c4;opacity:.85}
+  .status .coins.none{font-size:14px;font-weight:400;color:#8ff0c4}
   .again{
     margin:14px 0 6px;width:100%;border:0;border-radius:18px;padding:18px;
     font-size:20px;font-weight:800;background:var(--pad);color:var(--ink);
@@ -285,7 +288,7 @@ var CONFIG = (function () {
 // Shown small on the start screen. THE version number: bump it on every
 // deploy (sw.js no longer needs a matching bump — see its header), so a phone
 // running stale code is obvious rather than mysterious.
-var APP_VERSION = 'v1.8';
+var APP_VERSION = 'v1.9';
 
 var PENDING_KEY = 'mathfacts_pending_v1';
 var REJECTED_KEY = 'mathfacts_rejected_v1';   // scores the server refused for good
@@ -1015,6 +1018,22 @@ function postJson(payload, onSlow) {
     });
 }
 
+/**
+ * Chore Bank coins for this round, from the upload reply (v1.9). Nothing for a
+ * kid who isn't in Chore Bank, or if Chore Bank couldn't be reached (the
+ * script's timer sends the coins later).
+ */
+function coinsHtml(c) {
+  if (!c || typeof c !== 'object') return '';
+  var n = Number(c.coins) || 0;
+  if (n > 0) {
+    var streak = Number(c.streak) > 1 ? ' ⚡ ' + Number(c.streak) + '-day streak' : '';
+    return '<span class="coins">🪙 +' + n + ' coins!' + esc(streak) +
+      '<small>You have ' + (Number(c.balance) || 0).toLocaleString('en-US') + ' coins in Chore Bank</small></span>';
+  }
+  return c.message ? '<span class="coins none">🪙 ' + esc(c.message) + '</span>' : '';
+}
+
 var sending = {};                 // timestamp -> true while a POST is in flight
 var onScreen = '';                // timestamp of the score the status box is about
 
@@ -1038,10 +1057,10 @@ function deliver(payload, isRetry) {
   postJson(payload, function () {
     status('sending', 'Still sending… this can take up to a minute. ' +
       'You can start another round.');
-  }).then(function () {
+  }).then(function (data) {
     delete sending[payload.timestamp];
     dropPending(payload.timestamp);
-    status('sent', 'Score sent to your parent. ✅');
+    status('sent', 'Score sent to your parent. ✅' + coinsHtml(data && data.coins));
     flushPending();
   }).catch(function (err) {
     delete sending[payload.timestamp];

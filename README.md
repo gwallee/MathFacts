@@ -192,6 +192,10 @@ the balances and applies the daily cap and bonuses. A session is worth 10 × acc
 later ones at most 2, and adds the daily and streak bonuses. Only Caleb and Daniel are in
 Chore Bank; Ellie's sessions are marked "not sent" and nothing else changes for her.
 
+The score screen shows what the round earned ("🪙 +16 coins! ⚡ 3-day streak — you have 51
+coins in Chore Bank"), or why it earned nothing (too short, daily cap reached). The kid also
+gets a Chore Bank notification, and tapping their coin line in Chore Bank explains the rules.
+
 To turn it on (once):
 
 1. In the Apps Script editor: **Project Settings** (gear) → **Script properties** →
