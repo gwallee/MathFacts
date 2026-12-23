@@ -187,7 +187,9 @@ card per subject, **Algebra** and **Geometry** (see "The start screen" below).
   after `Focus`. `ProbTopics` is `squares,triangles`, or `none`, or **blank = never
   set**, which falls back to that kid's `DEFAULT_STUDENTS.probTopics` (Caleb squares +
   triangles, Daniel algebra + squares, Ellie and dashboard-added kids none). That is
-  why an explicit off is written as `none` and not as an empty cell.
+  why an explicit off is written as `none` and not as an empty cell. **Those defaults
+  are not what the kids have** — the Sheet is. As of 2026-12-23 Caleb has triangles +
+  algebra and no squares (Brian's dashboard screenshot); ask rather than assume.
 - Sessions go in the same `Sessions` tab with two appended columns: `Quiz`
   (`''` | `problems`) and `Topics` (JSON `{topic: [right, asked]}`). A Problems miss
   is `{q, correct, given, timeout, topic}` — text, because there is no `a × b` to
@@ -202,7 +204,10 @@ card per subject, **Algebra** and **Geometry** (see "The start screen" below).
 - The calculator is on the quiz screen on purpose — switching apps backgrounds the
   quiz and loses the problem. It is immediate-execution (no precedence), with x² and
   √. No "copy to answer" button on purpose: rounding and typing it in is part of the
-  work.
+  work. Brian asked about one in v1.14 and chose the middle option instead: leaving
+  the calculator shows its last result under the answer box (`showCalcResult()`,
+  "Calculator: 8.602325267") in the line that is empty until the verdict, so it costs
+  no height. It is never put into the answer.
 - Decimal answers (`dp: 1`) are right when they round to the same tenth, or are
   within 0.05 of the true value (v1.14) — so `12.25` for 12.2474 counts, where
   rounding it a second time used to mark it wrong. Algebra answers are whole; about

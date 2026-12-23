@@ -201,7 +201,8 @@ that subject's topics.
   square root). Use that one or a real one on the table. Switching to the phone's
   own calculator app puts the quiz in the background and the problem is lost.
 - The calculator works left to right as keys are pressed. A hypotenuse for legs 5
-  and 7 is `5 x² + 7 x² = √`.
+  and 7 is `5 x² + 7 x² = √`. Going back to the answer leaves the result on screen
+  ("Calculator: 8.602325267"), but it still has to be rounded and typed in.
 - Answers that do not come out whole are rounded to 1 decimal place. Extra places
   are fine: for `√150 = 12.2474…`, `12.2`, `12.25` and `12.247` all count; `12.3`
   and `12` do not.

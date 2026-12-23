@@ -163,6 +163,10 @@
   .verdict{height:28px;font-size:20px;font-weight:700;color:var(--muted)}
   .verdict.ok{color:var(--good)}
   .verdict.no{color:var(--bad)}
+  /* The calculator's last result, while the answer is being typed. Quieter
+     than a verdict, and in the calculator's own typeface. */
+  .verdict.calcnote{font-size:15px;font-weight:600;white-space:nowrap}
+  .verdict.calcnote b{color:var(--ink);font-family:ui-monospace,Menlo,Consolas,monospace;font-size:17px}
 
   .pad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding-top:6px}
   .key{
@@ -1402,8 +1406,23 @@ function calcShow(n) {
   CALC.fresh = true;
 }
 
+/**
+ * Back from the calculator: leave its result in sight, in the line under the
+ * answer that is empty until the verdict. It is NOT put into the answer -
+ * reading it, rounding it and typing it in is part of the problem (Brian,
+ * v1.14: "showing the last calculated answer ... but forcing them to type it
+ * in"). This only saves holding eight digits in your head between screens.
+ */
+function showCalcResult() {
+  if (!acceptingInput || !S || S.kind !== 'problems') return;
+  if (CALC.err || CALC.entry === '0') return;        // nothing worked out yet
+  var v = el('verdict');
+  v.className = 'verdict calcnote';
+  v.innerHTML = 'Calculator: <b>' + esc(CALC.entry.replace('-', '\u2212')) + '</b>';
+}
+
 function calcPress(k) {
-  if (k === 'back') { closeCalc(); return; }
+  if (k === 'back') { closeCalc(); showCalcResult(); return; }
   if (k === 'C') { calcReset(); paintCalc(); return; }
   if (CALC.err) calcReset();
 

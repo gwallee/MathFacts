@@ -820,9 +820,10 @@ function settingsCard(key) {
   // predates it, and that script would file a Problems session as a facts
   // round — so say what to do rather than show switches that cannot save.
   html += '<div class="subhead">PROBLEMS QUIZ<small>A second, slower quiz with a ' +
-          'built-in calculator. Tick at least one topic and a Problems button ' +
-          'appears on ' + esc(s.name) + '&rsquo;s start screen; untick them all ' +
-          'to take it away.</small></div>';
+          'built-in calculator. On ' + esc(s.name) + '&rsquo;s start screen it ' +
+          'shows as Algebra (solve for x, squares &amp; roots) and Geometry ' +
+          '(right triangles), whichever have a topic ticked; untick them all to ' +
+          'take it away.</small></div>';
   if (s.probTopics === undefined) {
     html += '<div class="field"><label>Not available yet<small>The Apps Script is ' +
             'older than this page. Paste the current apps-script/Code.gs into the ' +
