@@ -148,7 +148,9 @@ Open the dashboard, tap that kid's tab, scroll to the bottom. You can change:
 | Smallest number | e.g. 3 skips every ×2 fact |
 | Largest number | |
 | Problems per session | |
-| Problems quiz topics | tick any to give that kid the second quiz (see below) |
+| Division | adds a Division button: the same facts backwards (56 ÷ 7), same range, count and timer |
+| Addition / Subtraction | adds an Add & Subtract button; pick 1-, 2- and/or 3-digit numbers, its own problem count and timer |
+| Problems quiz topics | tick any to give that kid the Problems quiz (see below) |
 | Problems per quiz / seconds per problem | for the Problems quiz only |
 
 Tap **Save**. The change is stored in the Sheet, and the kid's phone picks it up the
@@ -157,6 +159,25 @@ next time the app opens.
 > **The dashboard is the only place this works.** Editing the numbers in `config.js`
 > does nothing for a kid who already exists in the Sheet — that block is just a
 > fallback for a phone that has never reached the network.
+
+### Division, and adding and subtracting
+
+Both are their own timed drills with their own button on the kid's start screen. They
+are never mixed into a multiplication round, and both are off until you tick them.
+
+- **Division** asks multiplication facts backwards, so a range of 3–12 gives `56 ÷ 7`
+  and `132 ÷ 12`. It has its own smallest and largest number (it starts out equal to
+  the multiplication range) and uses the multiplication problem count and timer.
+- **Add & Subtract**: tick Addition, Subtraction or both, then the sizes (1, 2 or 3
+  digits) for the **first number** and for the **second number**. First 3 and second 2
+  gives `164 + 46`; tick more than one size for a mix. A subtraction never goes
+  negative: the bigger number always goes first. Defaults are 10 problems at 30
+  seconds each.
+- **Make-ten problems** (a tick box): about half the problems have ones digits that
+  make ten, `164 + 46`, or take away from a round number, `230 − 47`.
+- Each drill has its own section on the dashboard and its own "last time / best" on
+  the phone, and the notification names the drill.
+- A round of either earns Chore Bank coins the same way a multiplication round does.
 
 ### The Problems quiz
 

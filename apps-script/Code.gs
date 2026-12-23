@@ -106,6 +106,13 @@ var DEFAULT_STUDENTS = [
 // The Problems quiz topics. The quiz generates the questions; this list only
 // decides which topic names are accepted from the dashboard and the quiz.
 var PROB_TOPICS = ['squares', 'triangles', 'algebra'];
+
+// Every kind of session the quiz can send. '' is the original multiplication
+// round. 'division' and 'addsub' are their own timed drills (never mixed into
+// a multiplication round); 'problems' is the slow quiz with the calculator.
+var QUIZ_KINDS = ['problems', 'division', 'addsub'];
+var QUIZ_LABELS = { problems: 'Problems quiz', division: 'Division', addsub: 'Add & subtract' };
+var QUIZ_TITLES = { problems: 'Math problems', division: 'Math division', addsub: 'Math add/subtract' };
 // ====================================================================
 
 var HEADERS = [
@@ -121,13 +128,15 @@ var HEADERS = [
   'MissedCount',      // J
   'Missed',           // K - JSON: [{a,b,correct,given,timeout}, ...]
                       //     Problems quiz: [{q,correct,given,timeout,topic}, ...]
+                      //     Division / add & subtract: [{a,b,op,correct,given,timeout}, ...]
+                      //     with op '/', '+' or '-' (a / b, a + b, a - b)
   'Mode',             // L - '' for a mixed round, or the table drilled, e.g. 12
   'Notified',         // M - '' waiting | ISO time sent | 'retry N: why' | 'gave up: why'
                       //     | 'skipped: ...' | 'n/a ...' (stored before the queue existed)
   'Coins',            // N - Chore Bank coins: '' waiting | '+19 coins: ...' sent
                       //     | 'not sent: ...' (refused, never retried) | 'retry N: why'
                       //     | 'gave up: why' | 'skipped: ...' | 'n/a ...'
-  'Quiz',             // O - '' for Math Facts, 'problems' for the Problems quiz
+  'Quiz',             // O - '' multiplication | 'problems' | 'division' | 'addsub'
   'Topics'            // P - Problems quiz only, JSON: {topic: [right, asked]}
 ];
 var COL_NOTIFIED = 13;   // M, 1-based
@@ -143,7 +152,18 @@ var SETTINGS_HEADERS = [
   'SecondsPerProblem', 'UpdatedAt', 'Focus',
   'ProbTopics',       // I - 'squares,triangles' | 'none' | blank = never set
   'ProbCount',        // J - problems per Problems quiz
-  'ProbSeconds'       // K - seconds per problem in the Problems quiz
+  'ProbSeconds',      // K - seconds per problem in the Problems quiz
+  'Division',         // L - 'on' | 'off' | blank = never set (off). Uses the
+                      //     multiplication range, problem count and timer.
+  'AddSubOps',        // M - 'add', 'sub', 'add,sub' | 'none' | blank (off)
+  'AddSubDigits',     // N - sizes of the numbers, e.g. '2,3' = 2- and 3-digit
+  'AddSubCount',      // O - problems per add & subtract round
+  'AddSubSeconds',    // P - seconds per problem there
+  'AddSubDigits2',    // Q - sizes of the SECOND number; blank = same as N
+  'AddSubTens',       // R - 'on' | 'off': about half the problems have ones
+                      //     digits that make ten (164 + 46, 230 - 47)
+  'DivMin',           // S - division's own range; blank = the
+  'DivMax'            // T - multiplication range (C and D)
 ];
 
 // Guard rails applied to whatever the dashboard sends.
@@ -152,7 +172,9 @@ var LIMITS = {
   problems: { min: 5, max: 100 },
   seconds: { min: 3, max: 60 },
   probCount: { min: 3, max: 50 },
-  probSeconds: { min: 15, max: 600 }
+  probSeconds: { min: 15, max: 600 },
+  addCount: { min: 5, max: 100 },
+  addSeconds: { min: 5, max: 300 }
 };
 
 
@@ -290,13 +312,13 @@ function validateSession_(p, settings) {
     return { ok: false, error: 'bad elapsedSeconds' };
   }
 
-  var quiz = (p.quiz === 'problems') ? 'problems' : '';
+  var quiz = quizKind_(p.quiz);
 
   var missed = [];
   if (Array.isArray(p.missed)) {
     missed = p.missed
       .slice(0, CONFIG.MAX_PROBLEMS)
-      .map(quiz === 'problems' ? cleanProblemMiss_ : cleanMiss_)
+      .map(missCleaner_(quiz))
       .filter(function (m) { return m !== null; });
   }
 
@@ -313,7 +335,7 @@ function validateSession_(p, settings) {
       total: total,
       elapsedSeconds: Math.round(elapsed * 10) / 10,
       missed: missed,
-      mode: quiz === 'problems' ? '' : normalizeFocus_(p.mode),
+      mode: quiz === '' ? normalizeFocus_(p.mode) : '',
       quiz: quiz,
       topics: quiz === 'problems' ? cleanTopicTally_(p.topics) : {}
     }
@@ -348,6 +370,39 @@ function cleanMiss_(m) {
   if (!isFinite(a) || !isFinite(b)) return null;
   var given = (m.given === null || m.given === undefined) ? '' : String(m.given).slice(0, 8);
   return { a: a, b: b, correct: a * b, given: given, timeout: !!m.timeout };
+}
+
+
+/** '' (multiplication) unless it is one of the other known kinds. */
+function quizKind_(value) {
+  var v = String(value == null ? '' : value);
+  return QUIZ_KINDS.indexOf(v) === -1 ? '' : v;
+}
+
+function missCleaner_(quiz) {
+  return quiz === 'problems' ? cleanProblemMiss_
+       : quiz === '' ? cleanMiss_ : cleanArithMiss_;
+}
+
+/**
+ * A division or add & subtract miss: {a, b, op}. The right answer is worked
+ * out here, never taken from the phone, exactly as for a multiplication miss.
+ */
+function cleanArithMiss_(m) {
+  if (!m || typeof m !== 'object') return null;
+  var a = Math.round(Number(m.a));
+  var b = Math.round(Number(m.b));
+  var op = String(m.op || '');
+  if (!isFinite(a) || !isFinite(b) || Math.abs(a) > 1e6 || Math.abs(b) > 1e6) return null;
+  var correct;
+  if (op === '+') correct = a + b;
+  else if (op === '-') correct = a - b;
+  else if (op === '/') {
+    if (b === 0 || a % b !== 0) return null;
+    correct = a / b;
+  } else return null;
+  var given = (m.given === null || m.given === undefined) ? '' : String(m.given).slice(0, 8);
+  return { a: a, b: b, op: op, correct: correct, given: given, timeout: !!m.timeout };
 }
 
 
@@ -413,6 +468,23 @@ function cleanTopics_(value) {
 }
 
 
+/** 'add,sub' cell or ['add','sub'] -> the known operations, in a fixed order. */
+function cleanOps_(value) {
+  var parts = Array.isArray(value) ? value : String(value == null ? '' : value).toLowerCase().split(/[\s,]+/);
+  return ['add', 'sub'].filter(function (op) {
+    return parts.some(function (x) { return String(x).trim().toLowerCase() === op; });
+  });
+}
+
+/** '2,3' cell or [2,3] -> digit counts 1..3. Empty means "not chosen". */
+function cleanDigits_(value) {
+  var parts = Array.isArray(value) ? value : String(value == null ? '' : value).split(/[\s,]+/);
+  return [1, 2, 3].filter(function (d) {
+    return parts.some(function (x) { return Number(x) === d; });
+  });
+}
+
+
 function defaultStudent_(key) {
   for (var i = 0; i < DEFAULT_STUDENTS.length; i++) {
     if (DEFAULT_STUDENTS[i].key === key) return DEFAULT_STUDENTS[i];
@@ -461,7 +533,9 @@ function saveSettings_(payload) {
     var incoming = payload.students[keys[i]] || {};
     var base = current[key] || { key: key, name: key, minFactor: 2, maxFactor: 12,
                                  problemsPerSession: 20, secondsPerProblem: 10, focus: '',
-                                 probTopics: [], probCount: 8, probSeconds: 90 };
+                                 probTopics: [], probCount: 8, probSeconds: 90,
+                                 division: false, addOps: [], addDigits: [2, 3],
+                                 addCount: 10, addSeconds: 30, addTens: false };
 
     var name = String(incoming.name == null ? base.name : incoming.name).trim().slice(0, 30);
     if (!name) return json_({ ok: false, error: 'name cannot be empty' });
@@ -483,8 +557,26 @@ function saveSettings_(payload) {
         : (cleanTopics_(incoming.probTopics) || []),
       probCount: clampInt_(incoming.probCount, base.probCount || 8, LIMITS.probCount),
       probSeconds: clampInt_(incoming.probSeconds, base.probSeconds || 90, LIMITS.probSeconds),
+      division: (incoming.division === undefined) ? !!base.division : (incoming.division === true),
+      addOps: (incoming.addOps === undefined) ? (base.addOps || []) : cleanOps_(incoming.addOps),
+      addDigits: digitsOrDefault_((incoming.addDigits === undefined) ? base.addDigits
+                                                                    : cleanDigits_(incoming.addDigits)),
+      addCount: clampInt_(incoming.addCount, base.addCount || 10, LIMITS.addCount),
+      addSeconds: clampInt_(incoming.addSeconds, base.addSeconds || 30, LIMITS.addSeconds),
+      addTens: (incoming.addTens === undefined) ? !!base.addTens : (incoming.addTens === true),
       updatedAt: new Date().toISOString()
     };
+    var row = current[key];
+    // The second number's sizes follow the first until they are set apart.
+    var second = (incoming.addDigits2 === undefined) ? base.addDigits2
+                                                     : cleanDigits_(incoming.addDigits2);
+    row.addDigits2 = (second && second.length) ? second : row.addDigits.slice();
+    // Division keeps its own range once one has been saved for it.
+    row.divMin = clampInt_(incoming.divMin, base.divMin || minF, LIMITS.factor);
+    row.divMax = clampInt_(incoming.divMax, base.divMax || maxF, LIMITS.factor);
+    if (row.divMin > row.divMax) {
+      return json_({ ok: false, error: 'division: smallest number is above the largest for ' + name });
+    }
   }
 
   writeSettings_(current);
@@ -534,10 +626,43 @@ function readSettings_() {
       focus: normalizeFocus_(r[7]),
       probTopics: topicsFromCell_(key, r[8]),
       probCount: clampInt_(r[9] === '' ? NaN : r[9], 8, LIMITS.probCount),
-      probSeconds: clampInt_(r[10] === '' ? NaN : r[10], 90, LIMITS.probSeconds)
+      probSeconds: clampInt_(r[10] === '' ? NaN : r[10], 90, LIMITS.probSeconds),
+      // Both new drills are OFF until switched on from the dashboard.
+      division: String(r[11] || '').trim().toLowerCase() === 'on',
+      addOps: cleanOps_(r[12]),
+      addDigits: digitsOrDefault_(cleanDigits_(r[13])),
+      addCount: clampInt_(r[14] === '' ? NaN : r[14], 10, LIMITS.addCount),
+      addSeconds: clampInt_(r[15] === '' ? NaN : r[15], 30, LIMITS.addSeconds),
+      addTens: String(r[17] || '').trim().toLowerCase() === 'on'
     };
+    var row = out[key];
+    var second = cleanDigits_(r[16]);
+    row.addDigits2 = second.length ? second : row.addDigits.slice();
+    row.divMin = clampInt_(r[18] === '' ? NaN : r[18], row.minFactor, LIMITS.factor);
+    row.divMax = clampInt_(r[19] === '' ? NaN : r[19], row.maxFactor, LIMITS.factor);
+    if (row.divMin > row.divMax) row.divMax = row.divMin;
   }
   return out;
+}
+
+
+/** Never an empty list: with no sizes there would be no problem to ask. */
+function digitsOrDefault_(digits) {
+  return (digits && digits.length) ? digits : [2, 3];
+}
+
+
+/** The drill columns (L..T) for one settings row. */
+function drillCells_(s) {
+  return [s.division ? 'on' : 'off',
+          (s.addOps && s.addOps.length) ? s.addOps.join(',') : 'none',
+          digitsOrDefault_(s.addDigits).join(','),
+          s.addCount || 10,
+          s.addSeconds || 30,
+          (s.addDigits2 && s.addDigits2.length) ? s.addDigits2.join(',') : '',
+          s.addTens ? 'on' : 'off',
+          s.divMin || '',
+          s.divMax || ''];
 }
 
 
@@ -565,7 +690,7 @@ function writeSettings_(settingsObj) {
             (s.focus === '' || s.focus === undefined) ? '' : s.focus,
             (s.probTopics && s.probTopics.length) ? s.probTopics.join(',') : 'none',
             s.probCount || 8,
-            s.probSeconds || 90];
+            s.probSeconds || 90].concat(drillCells_(s));
   });
 
   var lock = LockService.getScriptLock();
@@ -629,10 +754,11 @@ function notify_(s) {
     throw new Error('NOTIFY_VIA is ' + via + ' but NOTIFY_EMAIL is empty');
   }
 
-  var isProblems = (s.quiz === 'problems');
-  var body = (isProblems ? 'Problems quiz: ' : 'Finished: ') +
+  var quiz = quizKind_(s.quiz);
+  var isProblems = (quiz === 'problems');
+  var body = (quiz === '' ? 'Finished: ' : QUIZ_LABELS[quiz] + ': ') +
              s.score + '/' + s.total + ' in ' + mmss_(s.elapsedSeconds) +
-             ((isProblems || s.mode === '' || s.mode === undefined) ? '' : ' (' + s.mode + 'x table)');
+             ((quiz !== '' || s.mode === '' || s.mode === undefined) ? '' : ' (' + s.mode + 'x table)');
 
   if (s.missed.length) {
     body += '\nMissed: ' + s.missed.map(function (m) {
@@ -645,7 +771,7 @@ function notify_(s) {
                     : 'typed ' + m.given + ', ran out of time'))
         : (m.given === '' ? 'left blank' : 'said ' + m.given);
       if (isProblems) return m.q + ' = ' + m.correct + ' (' + said + ')';
-      return m.a + 'x' + m.b + '=' + m.correct + ' (' + said + ')';
+      return m.a + (m.op || 'x') + m.b + '=' + m.correct + ' (' + said + ')';
     }).join(isProblems ? '\n' : ', ');
   } else {
     body += '\nNo misses.';
@@ -654,7 +780,7 @@ function notify_(s) {
   var pct = Math.round((100 * s.score) / s.total);
   var tags = pct === 100 ? 'tada' : (pct >= 80 ? 'white_check_mark' : 'warning');
 
-  var title = ascii_((isProblems ? 'Math problems' : ntfyTitle_()) +
+  var title = ascii_((quiz === '' ? ntfyTitle_() : QUIZ_TITLES[quiz]) +
                      ' - ' + s.student + ' ' + s.score + '/' + s.total);
   var problem = '';
 
@@ -792,7 +918,7 @@ function sessionFromRow_(r) {
   var missed = [];
   try { missed = JSON.parse(String(r[10] || '[]')); } catch (e) {}
   if (!Array.isArray(missed)) missed = [];
-  var quiz = String(r[COL_QUIZ - 1] || '') === 'problems' ? 'problems' : '';
+  var quiz = quizKind_(r[COL_QUIZ - 1]);
   return {
     student: String(r[3] || r[2] || ''),
     score: Number(r[4]) || 0,
@@ -800,7 +926,7 @@ function sessionFromRow_(r) {
     elapsedSeconds: Number(r[7]) || 0,
     mode: normalizeFocus_(r[11]),
     quiz: quiz,
-    missed: missed.map(quiz === 'problems' ? cleanProblemMiss_ : cleanMiss_)
+    missed: missed.map(missCleaner_(quiz))
                   .filter(function (m) { return m !== null; })
   };
 }
@@ -1085,7 +1211,7 @@ function doGet(e) {
           missedCount: Number(r[9]) || 0,
           missed: missed,
           mode: normalizeFocus_(r[11]),
-          quiz: String(r[COL_QUIZ - 1] || '') === 'problems' ? 'problems' : '',
+          quiz: quizKind_(r[COL_QUIZ - 1]),
           topics: parseTopicCell_(r[COL_TOPICS - 1])
         });
       }
@@ -1229,7 +1355,7 @@ function getSettingsSheet_() {
       return [s.key, s.name, s.minFactor, s.maxFactor,
               s.problemsPerSession, s.secondsPerProblem, now, s.focus || '',
               (s.probTopics && s.probTopics.length) ? s.probTopics.join(',') : 'none',
-              s.probCount || 8, s.probSeconds || 90];
+              s.probCount || 8, s.probSeconds || 90].concat(drillCells_(s));
     });
     sh.getRange(2, 1, seed.length, SETTINGS_HEADERS.length).setValues(seed);
     markSeeded_(DEFAULT_STUDENTS.map(function (s) { return s.key; }));
@@ -1287,7 +1413,7 @@ function ensureDefaultStudents_(sh) {
     return [s.key, s.name, s.minFactor, s.maxFactor,
             s.problemsPerSession, s.secondsPerProblem, now, s.focus || '',
             (s.probTopics && s.probTopics.length) ? s.probTopics.join(',') : 'none',
-            s.probCount || 8, s.probSeconds || 90];
+            s.probCount || 8, s.probSeconds || 90].concat(drillCells_(s));
   });
   sh.getRange(sh.getLastRow() + 1, 1, rows.length, SETTINGS_HEADERS.length).setValues(rows);
 }

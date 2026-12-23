@@ -59,6 +59,14 @@
     background:linear-gradient(180deg,#c3b0ff,#8e70f2);box-shadow:0 8px 0 #5a3fc2;
   }
   .big-btn.alt:active{box-shadow:0 4px 0 #5a3fc2}
+  /* Division, add & subtract: timed drills like the main one, so they share a
+     color with each other and not with the slow Problems quiz. */
+  .big-btn.alt.drill{
+    margin-top:14px;padding:15px 36px;font-size:22px;color:#04231d;
+    background:linear-gradient(180deg,#86e6d2,#35b59c);box-shadow:0 7px 0 #1e7d6b;
+  }
+  .big-btn.alt.drill:active{box-shadow:0 3px 0 #1e7d6b}
+  #screen-play.wide .problem{font-size:clamp(34px,11.5vw,60px);letter-spacing:1px}
   .probnote{margin-top:14px;font-size:13px;color:var(--muted);line-height:1.5;max-width:300px}
   .probnote b{color:var(--ink)}
   .who{display:flex;flex-direction:column;gap:14px;margin-top:24px;width:100%;max-width:300px}
@@ -257,6 +265,8 @@
   <div class="sub" id="startBlurb"></div>
   <div class="record" id="record"></div>
   <button class="big-btn" id="startBtn">Start</button>
+  <button class="big-btn alt drill" id="divBtn" hidden>Division</button>
+  <button class="big-btn alt drill" id="addBtn" hidden>Add &amp; Subtract</button>
   <button class="big-btn alt" id="probBtn" hidden>Problems</button>
   <div class="probnote" id="probNote" hidden></div>
   <button class="switch" id="soundBtn">Sound: on</button>
@@ -398,7 +408,7 @@ var CONFIG = (function () {
 // Shown small on the start screen. THE version number: bump it on every
 // deploy (sw.js no longer needs a matching bump — see its header), so a phone
 // running stale code is obvious rather than mysterious.
-var APP_VERSION = 'v1.11';
+var APP_VERSION = 'v1.13';
 
 // Running inside another page — Chore Bank's Math Facts tab. There, the kid is
 // already logged in to Chore Bank as themselves, so the quiz stays on the kid in
@@ -492,7 +502,31 @@ function normalizeStudent(key, raw) {
     // would store a Problems session as a facts round, so absent means off.
     probTopics: cleanTopics(raw.probTopics),
     probCount: Math.max(1, Math.round(Number(raw.probCount)) || 8),
-    probSeconds: Math.max(5, Math.round(Number(raw.probSeconds)) || 90)
+    probSeconds: Math.max(5, Math.round(Number(raw.probSeconds)) || 90),
+    // The two extra timed drills. Both are absent on an Apps Script that
+    // predates them (it would file their sessions as multiplication), and
+    // absent means off.
+    division: raw.division === true,
+    addOps: ['add', 'sub'].filter(function (op) {
+      return Array.isArray(raw.addOps) && raw.addOps.indexOf(op) !== -1;
+    }),
+    addDigits: (function () {
+      var d = [1, 2, 3].filter(function (n) {
+        return Array.isArray(raw.addDigits) && raw.addDigits.map(Number).indexOf(n) !== -1;
+      });
+      return d.length ? d : [2, 3];
+    })(),
+    addCount: Math.max(1, Math.round(Number(raw.addCount)) || 10),
+    addSeconds: Math.max(3, Math.round(Number(raw.addSeconds)) || 30),
+    // Sizes of the second number ([] = same as the first), "make ten"
+    // problems, and division's own range (0 = the multiplication range).
+    // All three are absent on a script older than v1.13.
+    addDigits2: [1, 2, 3].filter(function (n) {
+      return Array.isArray(raw.addDigits2) && raw.addDigits2.map(Number).indexOf(n) !== -1;
+    }),
+    addTens: raw.addTens === true,
+    divMin: Math.max(0, Math.round(Number(raw.divMin)) || 0),
+    divMax: Math.max(0, Math.round(Number(raw.divMax)) || 0)
   };
 }
 
@@ -785,9 +819,15 @@ function paintStart() {
   el('ringNum').textContent = String(me.secondsPerProblem);
   el('switchBtn').hidden = EMBEDDED || (Object.keys(STUDENTS).length < 2);
 
-  // Two quizzes only for a kid who has Problems topics switched on.
+  // One button per drill switched on for this kid on the dashboard. With
+  // nothing extra it is the single Start button it always was.
   var hasProbs = me.probTopics.length > 0;
-  el('startBtn').textContent = hasProbs ? 'Math Facts' : 'Start';
+  var hasAdd = me.addOps.length > 0;
+  el('startBtn').textContent = (hasProbs || hasAdd || me.division) ? 'Multiplication' : 'Start';
+  el('divBtn').hidden = !me.division;
+  el('addBtn').hidden = !hasAdd;
+  el('addBtn').textContent = me.addOps.length === 2 ? 'Add & Subtract'
+                           : me.addOps[0] === 'sub' ? 'Subtraction' : 'Addition';
   el('probBtn').hidden = !hasProbs;
   el('probNote').hidden = !hasProbs;
   if (hasProbs) {
@@ -882,6 +922,87 @@ function makeProblems(n) {
     out.push({ a: a, b: b });
   }
   return out;
+}
+
+/* ---------------- division, addition and subtraction -------------- */
+/* Their own drills, never mixed into a multiplication round. A problem is
+   {a, b, op} with op '/', '+' or '-'; a multiplication problem has no op.
+   Same rules as the main drill: purely random, misses never re-asked.     */
+
+var OP_SIGN = { '/': '\u00F7', '+': '+', '-': '\u2212' };
+
+function arithAnswer(p) {
+  return p.op === '/' ? p.a / p.b
+       : p.op === '+' ? p.a + p.b
+       : p.op === '-' ? p.a - p.b
+       : p.a * p.b;
+}
+
+function arithText(p) {
+  return p.a + ' ' + (OP_SIGN[p.op] || '\u00D7') + ' ' + p.b;
+}
+
+/** Each problem through gen(), never the same one twice in a row. */
+function noRepeats(n, gen) {
+  var out = [];
+  var prev = '';
+  for (var i = 0; i < n; i++) {
+    var p, key, guard = 0;
+    do { p = gen(); key = p.a + p.op + p.b; guard++; }
+    while (CONFIG.AVOID_IMMEDIATE_REPEAT && key === prev && guard < 25);
+    prev = key;
+    out.push(p);
+  }
+  return out;
+}
+
+/** Multiplication facts run backwards: 56 ÷ 7. The range is division's own
+    when the dashboard has set one, otherwise the multiplication range.     */
+function makeDivision(n) {
+  var lo = me.divMin || me.minFactor;
+  var hi = Math.max(lo, me.divMax || me.maxFactor);
+  return noRepeats(n, function () {
+    var divisor = Math.max(1, randInt(lo, hi));
+    return { a: divisor * randInt(lo, hi), b: divisor, op: '/' };
+  });
+}
+
+/** A number with exactly d digits (1-digit numbers start at 1, not 0). */
+function withDigits(d) {
+  return d <= 1 ? randInt(1, 9) : randInt(Math.pow(10, d - 1), Math.pow(10, d) - 1);
+}
+
+/** n with its ones digit replaced. Never changes how many digits n has. */
+function withOnes(n, ones) { return n - (n % 10) + ones; }
+
+/**
+ * "Make ten" versions of a problem, or null when the sizes cannot do it.
+ *   addition:    the ones digits add up to ten            164 + 46
+ *   subtraction: taking away from a round number          230 − 47
+ * Both are the same skill — spotting the pair that makes ten.
+ */
+function makeTen(a, b, op) {
+  var ones = randInt(1, 9);
+  if (op === '+') return { a: withOnes(a, ones), b: withOnes(b, 10 - ones), op: op };
+  if (a < 10) return null;                    // no round 1-digit number to start from
+  a = withOnes(a, 0);
+  b = withOnes(b, ones);
+  return a > b ? { a: a, b: b, op: op } : null;
+}
+
+/** The first and second number each take one of the sizes ticked for them on
+    the dashboard. With "make ten" on, about half the problems are that kind. */
+function makeAddSub(n) {
+  var ops = me.addOps, first = me.addDigits;
+  var second = me.addDigits2.length ? me.addDigits2 : first;
+  return noRepeats(n, function () {
+    var a = withDigits(first[randInt(0, first.length - 1)]);
+    var b = withDigits(second[randInt(0, second.length - 1)]);
+    var op = ops[randInt(0, ops.length - 1)] === 'sub' ? '-' : '+';
+    if (op === '-' && a < b) { var t = a; a = b; b = t; }   // never a negative answer
+    var ten = (me.addTens && Math.random() < 0.5) ? makeTen(a, b, op) : null;
+    return ten || { a: a, b: b, op: op };
+  });
 }
 
 /* ------------------- Problems quiz: generation ------------------ */
@@ -1130,15 +1251,23 @@ function closeCalc() {
 
 function startSession(kind) {
   if (!me) { show('screen-pick'); return; }
-  var isProb = (kind === 'problems') && me.probTopics.length > 0;
+  // A drill that is not switched on for this kid falls back to multiplication.
+  if (!(kind === 'problems' && me.probTopics.length > 0) &&
+      !(kind === 'division' && me.division) &&
+      !(kind === 'addsub' && me.addOps.length > 0)) kind = 'facts';
+  var isProb = (kind === 'problems');
   wakeAudio();          // this call is inside the tap, which iOS requires
   S = {
-    kind: isProb ? 'problems' : 'facts',
+    kind: kind,
     problems: isProb ? makeProbSet(me.probCount, me.probTopics)
-                     : makeProblems(me.problemsPerSession),
+            : kind === 'division' ? makeDivision(me.problemsPerSession)
+            : kind === 'addsub' ? makeAddSub(me.addCount)
+            : makeProblems(me.problemsPerSession),
     // frozen for the whole session
-    seconds: isProb ? me.probSeconds : me.secondsPerProblem,
-    focus: isProb ? '' : me.focus,          // ditto — recorded with the result
+    seconds: isProb ? me.probSeconds
+           : kind === 'addsub' ? me.addSeconds : me.secondsPerProblem,
+    focus: kind === 'facts' ? me.focus : '',   // ditto — recorded with the result
+    maxDigits: kind === 'addsub' ? 4 : CONFIG.MAX_ANSWER_DIGITS,   // 999 + 999
     topics: {},                             // Problems quiz: topic -> [right, asked]
     index: 0,
     score: 0,
@@ -1150,6 +1279,7 @@ function startSession(kind) {
     startedAt: Date.now()
   };
   el('screen-play').classList.toggle('probs', isProb);
+  el('screen-play').classList.toggle('wide', kind === 'addsub');
   closeCalc();
   inSession = true;
   requestWakeLock();
@@ -1173,7 +1303,7 @@ function nextProblem() {
     paintCalc();
     closeCalc();
   } else {
-    el('problem').innerHTML = p.a + ' &times; ' + p.b;
+    el('problem').textContent = arithText(p);
     el('hint').textContent = '';
   }
   el('answer').textContent = '';
@@ -1228,7 +1358,7 @@ function press(k) {
     } else if (S.typed.indexOf('.') === -1 && S.typed.length < PROB_ANSWER_CHARS - 1) {
       S.typed += (S.typed === '' || S.typed === '-') ? '0.' : '.';
     }
-  } else if (S.typed.length < (isProb ? PROB_ANSWER_CHARS : CONFIG.MAX_ANSWER_DIGITS)) {
+  } else if (S.typed.length < (isProb ? PROB_ANSWER_CHARS : S.maxDigits)) {
     if (S.typed === '0') S.typed = '';         // no leading zeros
     if (S.typed === '-0') S.typed = '-';
     S.typed += k;
@@ -1247,7 +1377,7 @@ function resolveAnswer(timedOut) {
 
   var p = S.problems[S.index];
   var isProb = (S.kind === 'problems');
-  var correct = isProb ? p.correct : p.a * p.b;
+  var correct = isProb ? p.correct : arithAnswer(p);
   // Keep what was typed even on a timeout: "had 56 but never pressed the
   // check" is a very different miss from a blank. It still counts as a miss.
   var given = S.typed;
@@ -1273,17 +1403,18 @@ function resolveAnswer(timedOut) {
     playWrong();
     S.missed.push(isProb
       ? { q: p.q, correct: p.correct, given: given, timeout: !!timedOut, topic: p.topic }
-      : { a: p.a, b: p.b, given: given, timeout: !!timedOut });
+      : (p.op ? { a: p.a, b: p.b, op: p.op, given: given, timeout: !!timedOut }
+              : { a: p.a, b: p.b, given: given, timeout: !!timedOut }));
     el('answer').textContent = (timedOut && given === '') ? '—' : shown;
     el('answer').className = 'answer no';
     el('verdict').textContent = CONFIG.SHOW_CORRECT_ON_MISS
       ? (isProb ? 'Answer: ' + String(correct).replace('-', '\u2212')
-                : (p.a + ' × ' + p.b + ' = ' + correct))
+                : (arithText(p) + ' = ' + correct))
       : (timedOut ? 'Out of time' : 'Not quite');
     if (timedOut && given !== '' && CONFIG.SHOW_CORRECT_ON_MISS) {
       el('verdict').textContent = 'Out of time — ' +
         (isProb ? 'answer: ' + String(correct).replace('-', '\u2212')
-                : p.a + ' × ' + p.b + ' = ' + correct);
+                : arithText(p) + ' = ' + correct);
     }
     el('verdict').className = 'verdict no';
   }
@@ -1313,7 +1444,7 @@ function finishSession() {
   // Read the record BEFORE this round joins it, and keep each mode's record
   // separate so a drilled table cannot set the mixed-round best.
   var isProb = (S.kind === 'problems');
-  var hk = histKey(studentKey, isProb ? 'problems' : S.focus);
+  var hk = histKey(studentKey, S.kind === 'facts' ? S.focus : S.kind);
   var past = historyFor(hk);
   var prevBest = bestOf(past);
   var prevLast = past.length ? past[past.length - 1] : null;
@@ -1369,7 +1500,7 @@ function finishSession() {
   var list = el('missedList');
   list.innerHTML = '';
 
-  var missWord = isProb ? 'Missed problems' : 'Missed facts';
+  var missWord = (isProb || S.kind === 'addsub') ? 'Missed problems' : 'Missed facts';
   el('againBtn').textContent = isProb ? 'More problems' : 'Practice again';
 
   if (S.missed.length === 0) {
@@ -1380,7 +1511,7 @@ function finishSession() {
     for (var i = 0; i < S.missed.length; i++) {
       var m = S.missed[i];
       var hadIt = isProb ? probIsRight({ dp: 0, answer: Number(m.correct) }, m.given)
-                         : Number(m.given) === m.a * m.b;
+                         : Number(m.given) === arithAnswer(m);
       var said = m.timeout
         ? (m.given === '' ? 'ran out of time'
            : (hadIt
@@ -1392,7 +1523,7 @@ function finishSession() {
       row.innerHTML =
         '<div class="fact">' +
           (isProb ? esc(m.q) + ' &rarr; ' + esc(m.correct)
-                  : m.a + ' × ' + m.b + ' = ' + (m.a * m.b)) +
+                  : arithText(m) + ' = ' + arithAnswer(m)) +
         '</div>' +
         '<div class="said">' + said + '</div>';
       list.appendChild(row);
@@ -1413,7 +1544,8 @@ function finishSession() {
   };
   // Only a Problems session carries these, so a facts round is sent exactly
   // as it always was.
-  if (isProb) { payload.quiz = 'problems'; payload.topics = S.topics; }
+  if (S.kind !== 'facts') payload.quiz = S.kind;
+  if (isProb) payload.topics = S.topics;
   deliver(payload, false);
 
   refreshSettings();     // pick up any dashboard change for the next round
@@ -1699,6 +1831,8 @@ el('calc').addEventListener('click', function (ev) {
 
 el('startBtn').addEventListener('click', function () { startSession('facts'); });
 el('probBtn').addEventListener('click', function () { startSession('problems'); });
+el('divBtn').addEventListener('click', function () { startSession('division'); });
+el('addBtn').addEventListener('click', function () { startSession('addsub'); });
 // "Again" repeats whichever quiz was just finished.
 el('againBtn').addEventListener('click', function () { startSession(S ? S.kind : 'facts'); });
 el('homeBtn').addEventListener('click', function () { paintStart(); show('screen-start'); });

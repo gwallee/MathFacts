@@ -118,6 +118,9 @@
   .session .when small b.mode{color:#a78bfa;font-weight:800}
   .field input:focus{outline:2px solid var(--accent);border-color:transparent}
   .field input[type=checkbox]{width:26px;height:26px;padding:0;accent-color:#a78bfa}
+  .field .sizes{display:flex;gap:14px}
+  .field .sizes label{flex:none;display:flex;flex-direction:column;align-items:center;
+    gap:3px;font-size:12px;color:var(--muted)}
   .subhead{margin:18px 0 2px;padding-top:14px;border-top:1px solid var(--line);
            font-size:13px;font-weight:800;color:#c9b8ff;letter-spacing:.04em}
   .subhead small{display:block;margin-top:4px;font-weight:500;color:var(--muted);
@@ -372,7 +375,7 @@ function normalize(rows) {
       mode: (r.mode === null || r.mode === undefined || r.mode === '') ? '' : String(r.mode),
       // '' = a Math Facts round, 'problems' = the Problems quiz. They are
       // never mixed in a chart: a 90-second triangle is not a 12-second fact.
-      quiz: r.quiz === 'problems' ? 'problems' : '',
+      quiz: QUIZ_ORDER.indexOf(r.quiz) === -1 ? '' : r.quiz,
       topics: (r.topics && typeof r.topics === 'object') ? r.topics : {},
       missed: Array.isArray(r.missed) ? r.missed : []
     };
@@ -425,8 +428,25 @@ function sessionsFor(key) {
   return ALL.filter(function (s) { return s.key === key && s.quiz === ''; });
 }
 
-function problemSessionsFor(key) {
-  return ALL.filter(function (s) { return s.key === key && s.quiz === 'problems'; });
+function quizSessionsFor(key, kind) {
+  return ALL.filter(function (s) { return s.key === key && s.quiz === kind; });
+}
+
+// The drills beyond multiplication, in the order their sections appear.
+var QUIZ_ORDER = ['division', 'addsub', 'problems'];
+var QUIZ_NAMES = { division: 'Division', addsub: 'Add & subtract', problems: 'Problems quiz' };
+var OP_SIGN = { '/': '÷', '+': '+', '-': '−' };
+
+function quizEnabled(s, kind) {
+  if (!s) return false;
+  if (kind === 'division') return s.division === true;
+  if (kind === 'addsub') return !!(s.addOps && s.addOps.length);
+  return !!(s.probTopics && s.probTopics.length);
+}
+
+/** One section per extra drill this kid has switched on or has sessions for. */
+function problemsSection(key) {
+  return QUIZ_ORDER.map(function (kind) { return quizSection(key, kind); }).join('');
 }
 
 var TOPIC_NAMES = { squares: 'Squares & roots', triangles: 'Right triangles', algebra: 'Solve for x' };
@@ -442,24 +462,26 @@ var TOPIC_HINTS = {
  * going, and the recent sessions with what was missed. '' when this kid has
  * neither topics switched on nor any Problems sessions.
  */
-function problemsSection(key) {
-  var probs = problemSessionsFor(key);
-  var s = SETTINGS[key];
-  var enabled = !!(s && s.probTopics && s.probTopics.length);
-  if (!probs.length && !enabled) return '';
+function quizSection(key, kind) {
+  var probs = quizSessionsFor(key, kind);
+  var isProblems = (kind === 'problems');
+  var title = QUIZ_NAMES[kind];
+  if (!probs.length && !quizEnabled(SETTINGS[key], kind)) return '';
 
   if (!probs.length) {
-    return section('problems', 'Problems quiz',
-      '<div class="empty">No Problems quiz finished yet. ' + esc(displayName(key)) +
-      ' has a <b>Problems</b> button on the start screen.</div>');
+    return section(kind, title,
+      '<div class="empty">No ' + esc(title) + ' round finished yet. ' + esc(displayName(key)) +
+      ' has a button for it on the start screen.</div>');
   }
+  var secs = function (v) { return isProblems ? Math.round(v) : v.toFixed(1); };
 
   var last5 = probs.slice(-5);
   var acc = avg(last5.map(function (x) { return x.accuracy; }));
   var per = avg(last5.map(function (x) { return x.perProblem; }));
 
   var html = '<div class="tiles">' +
-    '<div class="tile"><b>' + probs.length + '</b><span>problem sessions</span></div>' +
+    '<div class="tile"><b>' + probs.length + '</b><span>' +
+      (isProblems ? 'problem sessions' : 'rounds') + '</span></div>' +
     '<div class="tile"><b>' + pct(acc) + '</b><span>accuracy, last ' + last5.length + '</span></div>' +
     '</div>';
 
@@ -491,6 +513,9 @@ function problemsSection(key) {
             'Right answers by topic over the last ' + win.length + ' session' +
             (win.length === 1 ? '' : 's') + ' · about ' + Math.round(per) +
             's per problem lately.</div>';
+  } else if (!isProblems) {
+    html += '<div class="cap" style="padding:8px 4px 0;color:#9fb0d0;font-size:12px">' +
+            'About ' + secs(per) + 's per problem over the last ' + last5.length + '.</div>';
   }
 
   html += '<div style="margin-top:12px">';
@@ -506,17 +531,18 @@ function problemsSection(key) {
            : (Number(m.given) === Number(m.correct) ? 'had ' + m.given + ', did not press check'
                                                     : 'typed ' + m.given + ', ran out of time'))
         : (blank ? 'left blank' : 'said ' + m.given);
-      misses += '<span class="pm">' + esc(m.q) + ' = ' + esc(m.correct) +
+      var asked = isProblems ? m.q : m.a + ' ' + (OP_SIGN[m.op] || '×') + ' ' + m.b;
+      misses += '<span class="pm">' + esc(asked) + ' = ' + esc(m.correct) +
                 ' <em>(' + esc(said) + ')</em></span>';
     });
     html += '<div class="session"><div class="when">' + esc(when) +
-            '<small>' + mmss(x.elapsed) + ' · ' + Math.round(x.perProblem) + 's per problem' +
+            '<small>' + mmss(x.elapsed) + ' · ' + secs(x.perProblem) + 's per problem' +
             (x.missed.length ? '' : '<br>') + misses + '</small></div>' +
             '<div class="badge ' + cls + '">' + x.score + '/' + x.total + '</div></div>';
   });
   html += '</div>';
 
-  return section('problems', 'Problems quiz', html);
+  return section(kind, title, html);
 }
 
 function renderTabs(keys) {
@@ -753,6 +779,42 @@ function settingsCard(key) {
           'in the range. A single table is easier — good for learning a new one, ' +
           'not for measuring.</small></label>' +
           '<select id="setFocus">' + opts + '</select></div>';
+
+  // Division and add & subtract: their own timed drills, each with its own
+  // button on the kid's start screen. Missing on an older Apps Script.
+  if (s.division !== undefined) {
+    html += '<div class="subhead">MORE DRILLS<small>Each one ticked adds a button to ' +
+            esc(s.name) + '&rsquo;s start screen. They are never mixed into a ' +
+            'multiplication round.</small></div>';
+    var hasV113 = (s.addTens !== undefined);   // sizes per number, make ten, division range
+    html += check_('setDivision', 'Division', 'multiplication facts backwards (56 ÷ 7), with the ' +
+                   (hasV113 ? '' : 'range, ') + 'problem count and timer set above',
+                   s.division === true);
+    if (hasV113) {
+      html += field_('setDivMin', 'Division: smallest number',
+                     'its own range, so it can start easier than multiplication',
+                     s.divMin, 'number', 1, 20);
+      html += field_('setDivMax', 'Division: largest number', '', s.divMax, 'number', 1, 20);
+    }
+    html += check_('setAdd', 'Addition', '', (s.addOps || []).indexOf('add') !== -1);
+    html += check_('setSub', 'Subtraction', 'the answer is never negative',
+                   (s.addOps || []).indexOf('sub') !== -1);
+    if (hasV113) {
+      html += sizes_('setDigits', 'First number: digits',
+                     'tick more than one for a mix', s.addDigits);
+      html += sizes_('setDigitsB', 'Second number: digits',
+                     'first 3, second 2 gives 164 + 46; in a subtraction the ' +
+                     'bigger number always goes first', s.addDigits2);
+      html += check_('setTens', 'Make-ten problems', 'about half the problems have ones that ' +
+                     'make ten: 164 + 46, 230 − 47', s.addTens === true);
+    } else {
+      html += sizes_('setDigits', 'Number sizes: digits',
+                     'each number is one of the ticked sizes, picked at random', s.addDigits);
+    }
+    html += field_('setAddCount', 'Add & subtract: problems', '', s.addCount, 'number', 5, 100);
+    html += field_('setAddSeconds', 'Add & subtract: seconds each', '', s.addSeconds,
+                   'number', 5, 300);
+  }
 
   // The second quiz. probTopics is missing entirely on an Apps Script that
   // predates it, and that script would file a Problems session as a facts
@@ -1013,6 +1075,22 @@ function wireAddKid() {
   });
 }
 
+function check_(id, label, hint, on) {
+  return '<div class="field"><label for="' + id + '">' + esc(label) +
+         (hint ? '<small>' + esc(hint) + '</small>' : '') + '</label>' +
+         '<input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '></div>';
+}
+
+/** One row of three small tick boxes: 1-, 2- and 3-digit numbers. */
+function sizes_(id, label, hint, chosen) {
+  return '<div class="field"><label>' + esc(label) +
+         (hint ? '<small>' + esc(hint) + '</small>' : '') + '</label><span class="sizes">' +
+         [1, 2, 3].map(function (d) {
+           return '<label>' + d + '<input type="checkbox" id="' + id + d + '"' +
+                  ((chosen || []).indexOf(d) !== -1 ? ' checked' : '') + '></label>';
+         }).join('') + '</span></div>';
+}
+
 function field_(id, label, hint, value, type, min, max) {
   return '<div class="field"><label for="' + id + '">' + esc(label) +
          (hint ? '<small>' + esc(hint) + '</small>' : '') + '</label>' +
@@ -1046,6 +1124,32 @@ function wireSettings(key) {
       problemsPerSession: Number(el('setProblems').value),
       focus: el('setFocus') ? el('setFocus').value : ''
     };
+    if (el('setDivision')) {
+      body.division = el('setDivision').checked;
+      body.addOps = [['add', 'setAdd'], ['sub', 'setSub']]
+        .filter(function (x) { return el(x[1]).checked; })
+        .map(function (x) { return x[0]; });
+      body.addDigits = [1, 2, 3].filter(function (d) { return el('setDigits' + d).checked; });
+      body.addCount = Number(el('setAddCount').value);
+      body.addSeconds = Number(el('setAddSeconds').value);
+      if (el('setTens')) {
+        body.addDigits2 = [1, 2, 3].filter(function (d) { return el('setDigitsB' + d).checked; });
+        body.addTens = el('setTens').checked;
+        body.divMin = Number(el('setDivMin').value);
+        body.divMax = Number(el('setDivMax').value);
+        if (body.divMin > body.divMax) {
+          msg.className = 'saveMsg bad';
+          msg.textContent = 'Division: the smallest number is above the largest.';
+          return;
+        }
+      }
+      if (body.addOps.length &&
+          (!body.addDigits.length || (body.addDigits2 && !body.addDigits2.length))) {
+        msg.className = 'saveMsg bad';
+        msg.textContent = 'Tick at least one size for each number in addition and subtraction.';
+        return;
+      }
+    }
     // Sent only when the fields exist, so an older script's rows are left
     // exactly as they were.
     if (el('setProbCount')) {

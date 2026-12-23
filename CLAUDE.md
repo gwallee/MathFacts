@@ -210,6 +210,41 @@ over mixing them into the facts drill. Start screen shows **Math Facts** and
   Checked at 320×568, 375×620, 390×664 and 375×812 with the keypad and the calculator
   open. Re-check those if anything is added to that screen.
 
+## Division and Add & Subtract (v1.12)
+
+Brian asked for division "not mixed with multiplication for now, but we can later",
+and addition/subtraction of larger numbers with a choice of 1- to 3-digit sizes.
+Both are separate timed drills with their own start-screen button, off by default.
+
+- A session's kind is the `Quiz` column: `''` multiplication, `division`, `addsub`,
+  `problems` (`QUIZ_KINDS` in `Code.gs`, `QUIZ_ORDER` on the dashboard, `S.kind` in the
+  quiz, where multiplication is `'facts'`).
+- Settings columns L–P: `Division` (`on`/`off`), `AddSubOps` (`add,sub` / `none`),
+  `AddSubDigits` (`2,3`), `AddSubCount`, `AddSubSeconds`. Blank = off. Division
+  reuses the multiplication count and timer, and ignores `Focus`.
+- v1.13 difficulty columns Q–T (Brian: "define the settings for how hard each quiz
+  is", and "some numbers like 164+46 … adding up to ten"): `AddSubDigits2` — sizes of
+  the **second** number, `AddSubDigits` being the first (blank = same as the first);
+  `AddSubTens` (`on`/`off`) — about half the problems are "make ten" (`makeTen()` in
+  `index.html`: ones digits sum to ten for `+`, round number minus a non-round one for
+  `−`; still random, not adaptive); `DivMin` / `DivMax` — division's own range (blank
+  = the multiplication range; pinned once any save is made from the dashboard).
+  Absent `addTens` in the settings reply = a v1.12 script, and the dashboard falls back
+  to the single sizes row.
+- An arithmetic problem is `{a, b, op}` with `op` `'/'`, `'+'` or `'-'`; no `op` means
+  multiplication, so the old miss shape is unchanged. Division stores `a` = dividend,
+  `b` = divisor. `cleanArithMiss_` recomputes `correct` server-side like `cleanMiss_`.
+- `arithAnswer()` / `arithText()` in `index.html` are the only places that know the
+  operators. To mix division into multiplication later, generate mixed `{a, b, op}`
+  problems in one round — the play, score and miss code already handle any `op` — and
+  decide then how the dashboard's trouble-facts list (multiplication-only, keyed on
+  `a×b`) should treat them.
+- Same version-skew rule as Problems: an older script returns no `division` key, so
+  the buttons stay hidden and the dashboard omits the switches.
+- All of these sessions earn Chore Bank coins by the unchanged per-session rule. A kid
+  with 1-digit addition switched on could earn coins cheaply; that is the parent's
+  call when ticking the boxes, and Chore Bank's daily cap bounds it.
+
 ## Notifications, and how they fail
 
 `NOTIFY_VIA` picks the path: `'ntfy'` (push, email on failure), `'email'` (never
@@ -361,6 +396,11 @@ git push origin main && git push origin main:gh-pages
   button appears. A Problems session earns Chore Bank coins exactly like a facts
   round (`round(10 × accuracy)`); nobody decided that on purpose, it is just the
   existing per-session rule.
+- v1.12 (2026-12-22): Division and Add & Subtract drills (section above). Needs the new
+  `Code.gs` deployed; off for every kid until ticked on the dashboard.
+- v1.13 (2026-12-23): difficulty settings — first/second number sizes and make-ten
+  problems for Add & Subtract, division's own range. Problems-quiz difficulty levels
+  were not part of this.
 - Known, not fixed (from the v1.6 review): `SCRIPT_URL` is public in config.js, so
   with `PARENT_PIN` empty anyone can read all sessions and edit settings. Not requested, do not add unless asked: adaptive/weighted problem
   selection, more Problems topics or difficulty levels, login, per-kid notification topics.
