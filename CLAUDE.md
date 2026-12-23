@@ -1,7 +1,8 @@
 # Math Facts — project handoff
 
-Timed multiplication-facts PWA for Brian's two kids — **Caleb** (10) and **Ellie**
-(younger) — plus a parent dashboard. Sibling project to Palabritas (`C:\Users\brian\Desktop\Spelling`) and
+Timed multiplication-facts PWA for Brian's kids — **Caleb** (13), **Daniel** (11,
+strong at mental math, doing algebra) and **Ellie** (younger) — plus a parent
+dashboard. Since v1.6 it also has a second, slower "Problems" quiz (see below). Sibling project to Palabritas (`C:\Users\brian\Desktop\Spelling`) and
 deliberately follows the same shape: vanilla HTML/CSS/JS, no build step, no
 dependencies, GitHub Pages, Add to Home Screen.
 
@@ -26,7 +27,9 @@ in or out.
 
 ## Hard requirements (from Brian)
 
-- Multiplication only. **Per kid** ranges: Caleb 3–12 (Brian explicitly excluded ×2 —
+- The Math Facts quiz is multiplication only. (Harder material lives in the separate
+  Problems quiz, which Brian asked for in Dec 2026 — do not fold it into the facts
+  drill.) **Per kid** ranges: Caleb 3–12 (Brian explicitly excluded ×2 —
   "don't need 5 x 2, but I do want 5 x 3" — and capped it at 12, "don't go past 12
   either"); Ellie 1–10 at 12 seconds.
 - Timeout counts as a miss.
@@ -107,6 +110,8 @@ Accuracy | ElapsedSeconds | AvgSecPerProblem | MissedCount | Missed`
 - `StudentKey` is the stable id (`caleb`); `Student` is the display name *at the time
   of that session*, so renaming a kid does not rewrite history.
 - `Missed` is JSON: `[{a, b, correct, given, timeout}]`. `given` is `''` on a timeout.
+- Later columns, all appended so old rows just read blank: `Mode` (table drilled),
+  `Quiz` and `Topics` (Problems quiz, above).
 
 **`Settings`** — `Key | Name | MinFactor | MaxFactor | ProblemsPerSession |
 SecondsPerProblem | UpdatedAt`
@@ -114,6 +119,44 @@ SecondsPerProblem | UpdatedAt`
 - Seeded from `DEFAULT_STUDENTS` in the script on first run, then owned by the
   dashboard. Rewritten wholesale on save, so a partial edit merges against the current
   row rather than blanking the untouched fields.
+
+## The Problems quiz (v1.6)
+
+Brian asked for harder problems (right triangles for Caleb, algebra for Daniel),
+said the kids would need a calculator and more time, and chose a **second quiz**
+over mixing them into the facts drill. Start screen shows **Math Facts** and
+**Problems** for a kid with topics switched on; everyone else sees the old single
+**Start**.
+
+- Topics: `squares`, `triangles`, `algebra` (`PROB_TOPICS`, in `index.html`, the
+  dashboard and `Code.gs` — keep the three lists in step). Generators are in
+  `index.html` (`genSquares` / `genTriangle` / `genAlgebra`); the script only stores
+  text. Still purely random, misses never re-asked.
+- Per kid, in the `Settings` tab: `ProbTopics | ProbCount | ProbSeconds`, appended
+  after `Focus`. `ProbTopics` is `squares,triangles`, or `none`, or **blank = never
+  set**, which falls back to that kid's `DEFAULT_STUDENTS.probTopics` (Caleb squares +
+  triangles, Daniel algebra + squares, Ellie and dashboard-added kids none). That is
+  why an explicit off is written as `none` and not as an empty cell.
+- Sessions go in the same `Sessions` tab with two appended columns: `Quiz`
+  (`''` | `problems`) and `Topics` (JSON `{topic: [right, asked]}`). A Problems miss
+  is `{q, correct, given, timeout, topic}` — text, because there is no `a × b` to
+  recompute from. A facts payload is byte-for-byte what it was before.
+- The dashboard never mixes the two: `sessionsFor()` is facts only and feeds every
+  old chart; `problemSessionsFor()` feeds the one **Problems quiz** section.
+- **Version skew is handled by absence.** An Apps Script older than v1.6 returns
+  settings with no `probTopics`, and would store a Problems session as a facts round
+  with its misses dropped. So no `probTopics` means: quiz hides the Problems button,
+  dashboard shows "Not available yet" instead of the switches. Pages can therefore be
+  deployed before the script is updated.
+- The calculator is on the quiz screen on purpose — switching apps backgrounds the
+  quiz and loses the problem. It is immediate-execution (no precedence), with x² and
+  √. No "copy to answer" button on purpose: rounding and typing it in is part of the
+  work.
+- Decimal answers (`dp: 1`) are right when they round to the same tenth. Algebra
+  answers are whole; about a quarter are negative, hence the ± key.
+- Short screens: the Problems screen has `max-height` media queries (700px, 600px).
+  Checked at 320×568, 375×620, 390×664 and 375×812 with the keypad and the calculator
+  open. Re-check those if anything is added to that screen.
 
 ## Notifications, and how they fail
 
@@ -223,5 +266,11 @@ git push origin main && git push origin main:gh-pages
   asked for a real app pushed to GitHub like Palabritas.
 - Brian still has to do the Google/ntfy setup in README steps 1–4 before scores go
   anywhere; `SCRIPT_URL` in `config.js` is still `''` as of v1.1.0.
+- v1.2–v1.5: Daniel added, single-table "focus" rounds (`Focus` / `Mode` columns),
+  add-a-kid on the dashboard, pages made network-first in `sw.js`. Not written up
+  here at the time; the code is the record.
+- v1.6 (2026-12-22): the Problems quiz and built-in calculator. `sw.js` at v14.
+  Needs the new `Code.gs` pasted and deployed (re-enter `NTFY_TOPIC`, and the other
+  CONFIG values Brian has set) before the Problems button appears.
 - No known open bugs. Not requested, do not add unless asked: adaptive/weighted problem
-  selection, division or other operations, login, per-kid notification topics.
+  selection, more Problems topics or difficulty levels, login, per-kid notification topics.

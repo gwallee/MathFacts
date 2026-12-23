@@ -41,6 +41,7 @@
     padding:max(14px,env(safe-area-inset-top)) 14px max(14px,env(safe-area-inset-bottom));
   }
   .screen.on{display:flex}
+  [hidden]{display:none !important}
 
   /* ---------------- picker & start ---------------- */
   #screen-pick,#screen-start{align-items:center;justify-content:center;text-align:center;gap:8px}
@@ -52,6 +53,14 @@
     background:linear-gradient(180deg,#63b0ff,#2b7fe0);box-shadow:0 8px 0 #1a5aa8;
   }
   .big-btn:active{transform:translateY(4px);box-shadow:0 4px 0 #1a5aa8}
+  /* The second quiz. Violet so it never reads as "the same button twice". */
+  .big-btn.alt{
+    margin-top:18px;padding:18px 44px;font-size:24px;color:#170a36;
+    background:linear-gradient(180deg,#c3b0ff,#8e70f2);box-shadow:0 8px 0 #5a3fc2;
+  }
+  .big-btn.alt:active{box-shadow:0 4px 0 #5a3fc2}
+  .probnote{margin-top:14px;font-size:13px;color:var(--muted);line-height:1.5;max-width:300px}
+  .probnote b{color:var(--ink)}
   .who{display:flex;flex-direction:column;gap:14px;margin-top:24px;width:100%;max-width:300px}
   .who button{
     border:0;border-radius:20px;padding:24px;font-size:26px;font-weight:800;
@@ -113,6 +122,68 @@
   .key.go{background:var(--good);color:#04211a}
   .key.del{background:#3a2740;color:#ffd7d7;font-size:24px}
 
+  /* ---------- Problems quiz: same screen, roomier question ---------- */
+  .hint{font-size:14px;color:var(--muted);min-height:18px;text-align:center}
+  .key.x{display:none}
+  #screen-play:not(.probs) .hint{display:none}
+  #screen-play.probs .stage{min-height:0;gap:6px}
+  #screen-play.probs .problem{
+    font-size:clamp(28px,9.5vw,46px);letter-spacing:0;text-align:center;
+  }
+  #screen-play.probs .problem svg{display:block;margin:0 auto;width:min(66vw,250px);height:auto;max-height:24vh}
+  #screen-play.probs .problem i{font-style:italic;font-family:Georgia,"Times New Roman",serif}
+  #screen-play.probs .problem .rad{border-top:.07em solid currentColor;padding:0 .12em;margin-left:.02em}
+  #screen-play.probs .answer{font-size:38px;min-height:56px;padding-bottom:6px}
+  #screen-play.probs .key{padding:11px 0;min-height:50px;font-size:26px}
+  #screen-play.probs .key.x{display:block;background:#1c2742}
+  #screen-play.probs .key.x.calcbtn{background:#3b2f6b;color:#e3daff;font-size:17px}
+
+  .calc{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding-top:6px}
+  .calc .screenrow{grid-column:1 / -1;display:flex;gap:8px;align-items:stretch}
+  .calc .disp{
+    flex:1;min-width:0;background:#0d1424;border:1px solid #28345a;border-radius:14px;
+    padding:6px 12px;text-align:right;font-size:28px;font-weight:700;
+    font-family:ui-monospace,Menlo,Consolas,monospace;overflow:hidden;white-space:nowrap;
+    display:flex;align-items:center;justify-content:space-between;gap:8px;
+  }
+  .calc .disp small{font-size:16px;color:var(--progress);min-width:14px;text-align:left}
+  .calc .ck{
+    border:0;border-radius:14px;background:var(--pad);color:var(--ink);
+    font-size:24px;font-weight:800;padding:10px 0;min-height:48px;
+  }
+  .calc .ck:active{background:var(--pad-press)}
+  .calc .ck.op{background:#2d3f6e;color:#cfe0ff}
+  .calc .ck.fn{background:#3b2f6b;color:#e3daff}
+  .calc .ck.clr{background:#3a2740;color:#ffd7d7}
+  .calc .ck.eq{background:var(--accent);color:#04121f}
+  .calc .back{
+    border:0;border-radius:14px;background:var(--good);color:#04211a;
+    font-size:15px;font-weight:800;padding:0 14px;flex:none;
+  }
+
+  /* Short screens (a small phone, or Safari with its toolbars showing): the
+     Problems screen stacks a diagram, a hint, the answer and five rows of
+     keys, so everything gives up a little height rather than overlapping. */
+  #screen-play.probs .stage{overflow:hidden}
+  #screen-play.calc-open .verdict{display:none}
+  @media (max-height:700px){
+    #screen-play.probs .problem svg{max-height:17vh}
+    #screen-play.probs .answer{font-size:30px;min-height:44px;padding-bottom:4px;border-bottom-width:4px}
+    #screen-play.probs .verdict{height:22px;font-size:17px}
+    #screen-play.probs .hint{font-size:13px}
+    #screen-play.probs .key{padding:6px 0;min-height:42px;font-size:23px}
+    #screen-play.probs .pad{gap:8px}
+    .calc .ck{padding:5px 0;min-height:40px;font-size:21px}
+    .calc .disp{font-size:23px;padding:4px 10px}
+  }
+  @media (max-height:600px){
+    #screen-play.probs .problem svg{max-height:13vh}
+    #screen-play.probs .key{min-height:38px}
+    .calc{gap:6px}
+    .calc .ck{min-height:36px}
+    #screen-play.probs .ring{transform:scale(.82);margin:-6px 0}
+  }
+
   /* ---------------- done ----------------- */
   #screen-done{overflow-y:auto;gap:2px;-webkit-overflow-scrolling:touch}
   .result{text-align:center;padding-top:6px}
@@ -130,6 +201,9 @@
   .miss .fact{font-size:20px;font-weight:800;white-space:nowrap}
   .miss .said{font-size:13px;color:var(--muted);text-align:right}
   .miss .said b{color:var(--bad)}
+  .miss.long{flex-direction:column;align-items:flex-start;gap:4px}
+  .miss.long .fact{font-size:16px;white-space:normal}
+  .miss.long .said{text-align:left}
   .perfect{background:var(--card);border-radius:14px;padding:20px;text-align:center;font-size:18px}
   .status{border-radius:14px;padding:14px;font-size:15px;line-height:1.5;margin-top:18px}
   .status.sending{background:#1b2540;color:var(--muted)}
@@ -162,6 +236,8 @@
   <div class="sub" id="startBlurb"></div>
   <div class="record" id="record"></div>
   <button class="big-btn" id="startBtn">Start</button>
+  <button class="big-btn alt" id="probBtn" hidden>Problems</button>
+  <div class="probnote" id="probNote" hidden></div>
   <button class="switch" id="soundBtn">Sound: on</button>
   <button class="switch" id="switchBtn" hidden>Not you? Switch</button>
   <div class="note" id="pendingNote" hidden></div>
@@ -189,11 +265,44 @@
 
   <div class="stage">
     <div class="problem" id="problem">7 &times; 8</div>
+    <div class="hint" id="hint"></div>
     <div class="answer" id="answer"></div>
     <div class="verdict" id="verdict"></div>
   </div>
 
+  <!-- Built into the page on purpose: switching to the phone's own
+       calculator would background the quiz and lose the problem. -->
+  <div class="calc" id="calc" hidden>
+    <div class="screenrow">
+      <div class="disp"><small id="calcOp"></small><span id="calcDisp">0</span></div>
+      <button class="back" data-c="back">Answer &#9166;</button>
+    </div>
+    <button class="ck clr" data-c="C">C</button>
+    <button class="ck clr" data-c="del" aria-label="delete">&#9003;</button>
+    <button class="ck fn" data-c="sqrt" aria-label="square root">&radic;</button>
+    <button class="ck fn" data-c="sq" aria-label="squared">x&sup2;</button>
+    <button class="ck" data-c="7">7</button>
+    <button class="ck" data-c="8">8</button>
+    <button class="ck" data-c="9">9</button>
+    <button class="ck op" data-c="/" aria-label="divide">&divide;</button>
+    <button class="ck" data-c="4">4</button>
+    <button class="ck" data-c="5">5</button>
+    <button class="ck" data-c="6">6</button>
+    <button class="ck op" data-c="*" aria-label="times">&times;</button>
+    <button class="ck" data-c="1">1</button>
+    <button class="ck" data-c="2">2</button>
+    <button class="ck" data-c="3">3</button>
+    <button class="ck op" data-c="-" aria-label="minus">&minus;</button>
+    <button class="ck" data-c="0">0</button>
+    <button class="ck" data-c=".">.</button>
+    <button class="ck eq" data-c="=">=</button>
+    <button class="ck op" data-c="+" aria-label="plus">+</button>
+  </div>
+
   <div class="pad" id="pad">
+    <button class="key x" data-k="neg" aria-label="plus or minus">&plusmn;</button>
+    <button class="key x" data-k="dot" aria-label="decimal point">.</button>
+    <button class="key x calcbtn" data-k="calc">Calculator</button>
     <button class="key" data-k="1">1</button>
     <button class="key" data-k="2">2</button>
     <button class="key" data-k="3">3</button>
@@ -230,6 +339,7 @@
   <button class="retry" id="retryBtn" hidden>Try sending again</button>
 
   <button class="again" id="againBtn">Practice again</button>
+  <button class="switch" id="homeBtn">Back to start</button>
 </section>
 
 <script>
@@ -265,7 +375,7 @@ var CONFIG = (function () {
 
 // Shown small on the start screen. Bump it whenever index.html changes, so a
 // phone running stale cached code is obvious rather than mysterious.
-var APP_VERSION = 'v1.5';
+var APP_VERSION = 'v1.6';
 
 var PENDING_KEY = 'mathfacts_pending_v1';
 var SETTINGS_KEY = 'mathfacts_settings_v1';
@@ -273,6 +383,13 @@ var WHO_KEY = 'mathfacts_student_v1';
 var HISTORY_KEY = 'mathfacts_history_v1';
 var SOUND_KEY = 'mathfacts_sound_v1';
 var RING_C = 201.06;              // 2·π·r for r = 32, matching the SVG above
+
+/* The second quiz. Which topics a kid gets (if any), how many problems and
+   how long each one is allowed all come from the Sheet, like the facts
+   settings. A kid with no topics never sees the Problems button. */
+var PROB_TOPICS = ['squares', 'triangles', 'algebra'];
+var PROB_ANSWER_CHARS = 7;        // sign and decimal point included
+var PROB_FEEDBACK_MS_WRONG = 2800; // longer: the right answer is worth reading
 
 var STUDENTS = {};                // live settings, keyed by student key
 var studentKey = '';              // who is practicing right now
@@ -295,6 +412,14 @@ function esc(s) {
 
 function randInt(min, max) {
   return Math.floor(Math.random() * (max - min + 1)) + min;
+}
+
+/** 45 -> "45 seconds", 90 -> "1½ minutes", 120 -> "2 minutes". */
+function timeWords(sec) {
+  if (sec < 60) return sec + ' seconds';
+  if (sec % 60 === 0) return (sec / 60) + (sec === 60 ? ' minute' : ' minutes');
+  if (sec % 30 === 0) return Math.floor(sec / 60) + '\u00BD minutes';
+  return mmss(sec) + ' minutes';
 }
 
 function mmss(sec) {
@@ -328,8 +453,23 @@ function normalizeStudent(key, raw) {
     secondsPerProblem: Number(raw.secondsPerProblem) || 10,
     focus: (raw.focus === '' || raw.focus === null || raw.focus === undefined ||
             !isFinite(Number(raw.focus)) || Number(raw.focus) <= 0)
-             ? '' : Math.round(Number(raw.focus))
+             ? '' : Math.round(Number(raw.focus)),
+    // Absent on an Apps Script that predates the Problems quiz. That script
+    // would store a Problems session as a facts round, so absent means off.
+    probTopics: cleanTopics(raw.probTopics),
+    probCount: Math.max(1, Math.round(Number(raw.probCount)) || 8),
+    probSeconds: Math.max(5, Math.round(Number(raw.probSeconds)) || 90)
   };
+}
+
+function cleanTopics(value) {
+  var parts = Array.isArray(value) ? value : String(value || '').split(',');
+  return PROB_TOPICS.filter(function (t) {
+    for (var i = 0; i < parts.length; i++) {
+      if (String(parts[i]).trim().toLowerCase() === t) return true;
+    }
+    return false;
+  });
 }
 
 function readCachedSettings() {
@@ -570,6 +710,20 @@ function paintStart() {
   el('ringNum').textContent = String(me.secondsPerProblem);
   el('switchBtn').hidden = (Object.keys(STUDENTS).length < 2);
 
+  // Two quizzes only for a kid who has Problems topics switched on.
+  var hasProbs = me.probTopics.length > 0;
+  el('startBtn').textContent = hasProbs ? 'Math Facts' : 'Start';
+  el('probBtn').hidden = !hasProbs;
+  el('probNote').hidden = !hasProbs;
+  if (hasProbs) {
+    var plist = historyFor(histKey(studentKey, 'problems'));
+    var plast = plist.length ? plist[plist.length - 1] : null;
+    el('probNote').innerHTML =
+      '<b>Problems:</b> ' + me.probCount + ' harder ones, calculator built in, ' +
+      timeWords(me.probSeconds) + ' each' +
+      (plast ? '<br>Last time <b>' + plast.s + '/' + plast.n + '</b>' : '');
+  }
+
   var list = historyFor(histKey(studentKey, me.focus));
   var rec = el('record');
   if (!list.length) {
@@ -654,15 +808,262 @@ function makeProblems(n) {
   return out;
 }
 
+/* ------------------- Problems quiz: generation ------------------ */
+/* Also purely random: a topic is drawn afresh for every problem from the
+   ones switched on for this kid, and misses are never re-asked.
+
+   Each problem is { topic, q, html, hint, answer, dp, correct }:
+     q        plain text, what the dashboard and the notification show
+     html     what the kid sees
+     dp       1 = "round to 1 decimal place", 0 = exact
+     correct  the answer as text, for the correction and the log          */
+
+function oneDp(n) { return String(Math.round(n * 10) / 10); }
+
+function withCorrect(p) {
+  p.correct = p.dp ? oneDp(p.answer) : String(p.answer);
+  return p;
+}
+
+function radHtml(n) { return '&radic;<span class="rad">' + n + '</span>'; }
+
+function genSquares() {
+  var r = Math.random();
+  var n;
+  if (r < 0.35) {
+    n = randInt(2, 25);
+    return { q: n + '\u00B2', html: n + '<sup>2</sup>', hint: '', answer: n * n, dp: 0 };
+  }
+  if (r < 0.7) {
+    n = randInt(2, 25);
+    return { q: '\u221A' + (n * n), html: radHtml(n * n), hint: '', answer: n, dp: 0 };
+  }
+  do { n = randInt(2, 200); } while (Math.sqrt(n) % 1 === 0);
+  return { q: '\u221A' + n, html: radHtml(n), hint: 'Round to 1 decimal place',
+           answer: Math.sqrt(n), dp: 1 };
+}
+
+// Whole-number right triangles, so some answers come out exact.
+var TRIPLES = [[3, 4, 5], [6, 8, 10], [5, 12, 13], [9, 12, 15], [8, 15, 17],
+               [12, 16, 20], [7, 24, 25], [15, 20, 25], [10, 24, 26], [20, 21, 29]];
+
+/** A right triangle with each side labeled; the unknown one is '?'. */
+function triangleSvg(vert, horiz, hyp) {
+  function label(x, y, anchor, text) {
+    var unknown = (text === '?');
+    return '<text x="' + x + '" y="' + y + '" text-anchor="' + anchor + '" font-size="' +
+           (unknown ? 26 : 21) + '" font-weight="800" fill="' +
+           (unknown ? '#ffd76e' : '#f3f6ff') + '">' + text + '</text>';
+  }
+  return '<svg viewBox="0 0 260 150" role="img" aria-label="right triangle">' +
+    '<polygon points="46,16 46,116 226,116" fill="#16213d" stroke="#4f9cff" ' +
+      'stroke-width="4" stroke-linejoin="round"/>' +
+    '<polyline points="46,100 62,100 62,116" fill="none" stroke="#9fb0d0" stroke-width="2.5"/>' +
+    label(36, 73, 'end', vert) +
+    label(136, 142, 'middle', horiz) +
+    label(146, 56, 'start', hyp) +
+    '</svg>';
+}
+
+function genTriangle() {
+  var findHyp = Math.random() < 0.5;
+  var triple = (Math.random() < 0.4) ? TRIPLES[randInt(0, TRIPLES.length - 1)] : null;
+  var flip = Math.random() < 0.5;
+  var a, b, c;
+
+  if (findHyp) {
+    a = triple ? triple[0] : randInt(3, 15);
+    b = triple ? triple[1] : randInt(3, 15);
+    if (flip) { var t = a; a = b; b = t; }
+    return {
+      q: 'legs ' + a + ' and ' + b + ', hypotenuse?',
+      html: triangleSvg(String(a), String(b), '?'),
+      hint: 'Find the missing side \u00B7 round to 1 decimal place',
+      answer: Math.sqrt(a * a + b * b), dp: 1
+    };
+  }
+
+  if (triple) {
+    c = triple[2];
+    a = flip ? triple[0] : triple[1];
+  } else {
+    c = randInt(6, 20);
+    a = randInt(3, c - 2);
+  }
+  return {
+    q: 'hypotenuse ' + c + ', leg ' + a + ', other leg?',
+    html: (Math.random() < 0.5) ? triangleSvg(String(a), '?', String(c))
+                                : triangleSvg('?', String(a), String(c)),
+    hint: 'Find the missing side \u00B7 round to 1 decimal place',
+    answer: Math.sqrt(c * c - a * a), dp: 1
+  };
+}
+
+/** " + 4" or " − 4": a signed number as the tail of an expression. */
+function signed(n) { return (n < 0 ? ' \u2212 ' : ' + ') + Math.abs(n); }
+function num(n) { return (n < 0 ? '\u2212' : '') + Math.abs(n); }
+function nonZero(lo, hi) {
+  var n = randInt(lo, hi);
+  return (Math.random() < 0.5) ? -n : n;
+}
+
+function genAlgebra() {
+  // Whole-number answers; about a quarter of them negative.
+  var x = (Math.random() < 0.25) ? -randInt(1, 9) : randInt(1, 12);
+  var X = '<i>x</i>';
+  var form = randInt(1, 5);
+  var a, b, html;
+
+  if (form <= 2) {                                   // 3x + 4 = 19
+    a = randInt(2, 9); b = nonZero(1, 20);
+    html = a + X + signed(b) + ' = ' + num(a * x + b);
+  } else if (form === 3) {                           // x/4 + 3 = 8
+    a = randInt(2, 6); b = nonZero(1, 12);
+    html = X + '/' + a + signed(b) + ' = ' + num(x + b);
+    x = a * x;
+  } else if (form === 4) {                           // 3(x + 2) = 21
+    a = randInt(2, 6); b = nonZero(1, 9);
+    html = a + '(' + X + signed(b) + ') = ' + num(a * (x + b));
+  } else {                                           // 7x − 5 = 3x + 11
+    a = randInt(3, 9);
+    var c = randInt(2, a - 1);
+    var d;
+    do { b = nonZero(1, 15); d = (a - c) * x + b; } while (d === 0);
+    html = a + X + signed(b) + ' = ' + c + X + signed(d);
+  }
+
+  return { q: html.replace(/<[^>]+>/g, ''), html: html, hint: 'Solve for x',
+           answer: x, dp: 0 };
+}
+
+var PROB_GEN = { squares: genSquares, triangles: genTriangle, algebra: genAlgebra };
+
+function makeProbSet(n, topics) {
+  var out = [];
+  var prev = '';
+  for (var i = 0; i < n; i++) {
+    var p, guard = 0;
+    do {
+      var topic = topics[randInt(0, topics.length - 1)];
+      p = PROB_GEN[topic]();
+      p.topic = topic;
+      guard++;
+    } while (p.q === prev && guard < 25);
+    prev = p.q;
+    out.push(withCorrect(p));
+  }
+  return out;
+}
+
+/** Rounded answers match on the rounded value, so 8.6 and 8.60 both count. */
+function probIsRight(p, given) {
+  var g = Number(given);
+  if (given === '' || !isFinite(g)) return false;
+  if (p.dp) return Math.round(g * 10) === Math.round(p.answer * 10);
+  return g === p.answer;
+}
+
+/* -------------------------- the calculator ----------------------- */
+/* A plain pocket calculator: it works left to right as keys are pressed
+   (no bracket or precedence rules), plus square and square root, which is
+   everything these problems need.  5 x² + 7 x² = √  gives a hypotenuse.  */
+
+var CALC = null;
+
+function calcReset() {
+  CALC = { acc: 0, op: '', entry: '0', fresh: true, has: false, err: false };
+}
+
+function calcFmt(n) {
+  var s = String(parseFloat(n.toPrecision(10)));
+  if (s.length > 12) s = String(parseFloat(n.toPrecision(7)));
+  if (s.length > 12) s = n.toExponential(4);
+  return s;
+}
+
+function calcApply(a, op, b) {
+  return op === '+' ? a + b : op === '-' ? a - b : op === '*' ? a * b : a / b;
+}
+
+function calcShow(n) {
+  if (!isFinite(n)) { CALC.err = true; CALC.entry = 'Error'; }
+  else CALC.entry = calcFmt(n);
+  CALC.fresh = true;
+}
+
+function calcPress(k) {
+  if (k === 'back') { closeCalc(); return; }
+  if (k === 'C') { calcReset(); paintCalc(); return; }
+  if (CALC.err) calcReset();
+
+  if (/^[0-9.]$/.test(k)) {
+    if (CALC.fresh) { CALC.entry = (k === '.') ? '0.' : k; CALC.fresh = false; }
+    else if (k === '.') { if (CALC.entry.indexOf('.') === -1) CALC.entry += '.'; }
+    else if (CALC.entry.replace('.', '').length < 10) {
+      CALC.entry = (CALC.entry === '0') ? k : CALC.entry + k;
+    }
+    CALC.has = true;
+  } else if (k === 'del') {
+    if (!CALC.fresh) {
+      CALC.entry = CALC.entry.slice(0, -1);
+      if (CALC.entry === '') CALC.entry = '0';
+    }
+  } else if (k === 'sqrt' || k === 'sq') {
+    var v = Number(CALC.entry);
+    calcShow(k === 'sqrt' ? Math.sqrt(v) : v * v);
+    CALC.has = true;
+  } else if (k === '=') {
+    if (CALC.op) {
+      calcShow(calcApply(CALC.acc, CALC.op, Number(CALC.entry)));
+      CALC.op = '';
+    }
+    CALC.fresh = true;
+    CALC.has = true;
+  } else {                                   // + - * /
+    if (CALC.op && CALC.has) {
+      var r = calcApply(CALC.acc, CALC.op, Number(CALC.entry));
+      calcShow(r);
+      CALC.acc = r;
+    } else if (!CALC.op) {
+      CALC.acc = Number(CALC.entry);
+    }
+    if (!CALC.err) { CALC.op = k; CALC.fresh = true; CALC.has = false; }
+  }
+  paintCalc();
+}
+
+function paintCalc() {
+  el('calcDisp').textContent = CALC.entry.replace('-', '\u2212');
+  el('calcOp').textContent =
+    ({ '+': '+', '-': '\u2212', '*': '\u00D7', '/': '\u00F7' })[CALC.op] || '';
+}
+
+function openCalc() {
+  el('pad').hidden = true;
+  el('calc').hidden = false;
+  el('screen-play').classList.add('calc-open');
+}
+
+function closeCalc() {
+  el('calc').hidden = true;
+  el('pad').hidden = false;
+  el('screen-play').classList.remove('calc-open');
+}
+
 /* ----------------------------- play ---------------------------- */
 
-function startSession() {
+function startSession(kind) {
   if (!me) { show('screen-pick'); return; }
+  var isProb = (kind === 'problems') && me.probTopics.length > 0;
   wakeAudio();          // this call is inside the tap, which iOS requires
   S = {
-    problems: makeProblems(me.problemsPerSession),
-    seconds: me.secondsPerProblem,          // frozen for the whole session
-    focus: me.focus,                        // ditto — recorded with the result
+    kind: isProb ? 'problems' : 'facts',
+    problems: isProb ? makeProbSet(me.probCount, me.probTopics)
+                     : makeProblems(me.problemsPerSession),
+    // frozen for the whole session
+    seconds: isProb ? me.probSeconds : me.secondsPerProblem,
+    focus: isProb ? '' : me.focus,          // ditto — recorded with the result
+    topics: {},                             // Problems quiz: topic -> [right, asked]
     index: 0,
     score: 0,
     missed: [],
@@ -670,6 +1071,8 @@ function startSession() {
     deadline: 0,
     startedAt: Date.now()
   };
+  el('screen-play').classList.toggle('probs', isProb);
+  closeCalc();
   requestWakeLock();
   show('screen-play');
   nextProblem();
@@ -684,7 +1087,16 @@ function nextProblem() {
   el('counter').textContent = (S.index + 1) + ' / ' + S.problems.length;
   el('scorePill').textContent = S.score;
   el('progressBar').style.width = ((S.index / S.problems.length) * 100) + '%';
-  el('problem').innerHTML = p.a + ' &times; ' + p.b;
+  if (S.kind === 'problems') {
+    el('problem').innerHTML = p.html;
+    el('hint').textContent = p.hint;
+    calcReset();          // a fresh calculator for every problem
+    paintCalc();
+    closeCalc();
+  } else {
+    el('problem').innerHTML = p.a + ' &times; ' + p.b;
+    el('hint').textContent = '';
+  }
   el('answer').textContent = '';
   el('answer').className = 'answer';
   el('verdict').textContent = '';
@@ -703,7 +1115,11 @@ function tick() {
   var arc = el('ringArc');
   arc.setAttribute('stroke-dashoffset', String(RING_C * (1 - frac)));
   arc.setAttribute('stroke', frac > 0.5 ? '#4f9cff' : (frac > 0.25 ? '#f7b955' : '#f96a6a'));
-  el('ringNum').textContent = String(Math.max(0, Math.ceil(left / 1000)));
+  // A Problems timer runs to minutes, which does not fit the ring as seconds.
+  var secs = Math.max(0, Math.ceil(left / 1000));
+  var numEl = el('ringNum');
+  numEl.textContent = secs > 99 ? mmss(secs) : String(secs);
+  numEl.style.fontSize = secs > 99 ? '19px' : '';
 
   if (left <= 0) { resolveAnswer(true); return; }
   rafId = requestAnimationFrame(tick);
@@ -716,17 +1132,28 @@ function stopTimer() {
 function press(k) {
   if (!acceptingInput) return;
 
+  var isProb = (S.kind === 'problems');
+
   if (k === 'del') {
     S.typed = S.typed.slice(0, -1);
   } else if (k === 'go') {
-    if (S.typed === '') return;
+    if (S.typed === '' || !isFinite(Number(S.typed)) || S.typed === '-') return;
     resolveAnswer(false);
     return;
-  } else if (S.typed.length < CONFIG.MAX_ANSWER_DIGITS) {
+  } else if (k === 'neg' || k === 'dot' || k === 'calc') {
+    if (!isProb) return;                       // facts answers are whole and positive
+    if (k === 'calc') { openCalc(); return; }
+    if (k === 'neg') {
+      S.typed = (S.typed.charAt(0) === '-') ? S.typed.slice(1) : '-' + S.typed;
+    } else if (S.typed.indexOf('.') === -1 && S.typed.length < PROB_ANSWER_CHARS - 1) {
+      S.typed += (S.typed === '' || S.typed === '-') ? '0.' : '.';
+    }
+  } else if (S.typed.length < (isProb ? PROB_ANSWER_CHARS : CONFIG.MAX_ANSWER_DIGITS)) {
     if (S.typed === '0') S.typed = '';         // no leading zeros
+    if (S.typed === '-0') S.typed = '-';
     S.typed += k;
   }
-  el('answer').textContent = S.typed;
+  el('answer').textContent = S.typed.replace('-', '\u2212');
 }
 
 function resolveAnswer(timedOut) {
@@ -735,24 +1162,37 @@ function resolveAnswer(timedOut) {
   stopTimer();
 
   var p = S.problems[S.index];
-  var correct = p.a * p.b;
+  var isProb = (S.kind === 'problems');
+  var correct = isProb ? p.correct : p.a * p.b;
   var given = timedOut ? '' : S.typed;
-  var isRight = !timedOut && Number(given) === correct;
+  var isRight = !timedOut &&
+                (isProb ? probIsRight(p, given) : Number(given) === correct);
+  var shown = given.replace('-', '\u2212');
+
+  if (isProb) {
+    closeCalc();          // so the correction is not hidden behind it
+    var tally = S.topics[p.topic] || (S.topics[p.topic] = [0, 0]);
+    tally[1]++;
+    if (isRight) tally[0]++;
+  }
 
   if (isRight) {
     S.score++;
     playCorrect();
-    el('answer').textContent = given;
+    el('answer').textContent = shown;
     el('answer').className = 'answer ok';
     el('verdict').textContent = 'Yes!';
     el('verdict').className = 'verdict ok';
   } else {
     playWrong();
-    S.missed.push({ a: p.a, b: p.b, given: given, timeout: !!timedOut });
-    el('answer').textContent = timedOut ? '—' : given;
+    S.missed.push(isProb
+      ? { q: p.q, correct: p.correct, given: given, timeout: !!timedOut, topic: p.topic }
+      : { a: p.a, b: p.b, given: given, timeout: !!timedOut });
+    el('answer').textContent = timedOut ? '—' : shown;
     el('answer').className = 'answer no';
     el('verdict').textContent = CONFIG.SHOW_CORRECT_ON_MISS
-      ? (p.a + ' × ' + p.b + ' = ' + correct)
+      ? (isProb ? 'Answer: ' + String(correct).replace('-', '\u2212')
+                : (p.a + ' × ' + p.b + ' = ' + correct))
       : (timedOut ? 'Out of time' : 'Not quite');
     el('verdict').className = 'verdict no';
   }
@@ -760,7 +1200,8 @@ function resolveAnswer(timedOut) {
   el('scorePill').textContent = S.score;
   S.index++;
 
-  setTimeout(nextProblem, isRight ? CONFIG.FEEDBACK_MS_CORRECT : CONFIG.FEEDBACK_MS_WRONG);
+  setTimeout(nextProblem, isRight ? CONFIG.FEEDBACK_MS_CORRECT
+                        : (isProb ? PROB_FEEDBACK_MS_WRONG : CONFIG.FEEDBACK_MS_WRONG));
 }
 
 /* ---------------------------- finish --------------------------- */
@@ -776,7 +1217,8 @@ function finishSession() {
 
   // Read the record BEFORE this round joins it, and keep each mode's record
   // separate so a drilled table cannot set the mixed-round best.
-  var hk = histKey(studentKey, S.focus);
+  var isProb = (S.kind === 'problems');
+  var hk = histKey(studentKey, isProb ? 'problems' : S.focus);
   var past = historyFor(hk);
   var prevBest = bestOf(past);
   var prevLast = past.length ? past[past.length - 1] : null;
@@ -810,19 +1252,25 @@ function finishSession() {
   var list = el('missedList');
   list.innerHTML = '';
 
+  var missWord = isProb ? 'Missed problems' : 'Missed facts';
+  el('againBtn').textContent = isProb ? 'More problems' : 'Practice again';
+
   if (S.missed.length === 0) {
-    el('missedHeading').textContent = 'Missed facts';
+    el('missedHeading').textContent = missWord;
     list.innerHTML = '<div class="perfect">Perfect round — nothing missed. 🎉</div>';
   } else {
-    el('missedHeading').textContent = 'Missed facts (' + S.missed.length + ')';
+    el('missedHeading').textContent = missWord + ' (' + S.missed.length + ')';
     for (var i = 0; i < S.missed.length; i++) {
       var m = S.missed[i];
       var said = m.timeout ? 'ran out of time'
-               : (m.given === '' ? 'left blank' : 'you said <b>' + m.given + '</b>');
+               : (m.given === '' ? 'left blank' : 'you said <b>' + esc(m.given) + '</b>');
       var row = document.createElement('div');
-      row.className = 'miss';
+      row.className = isProb ? 'miss long' : 'miss';
       row.innerHTML =
-        '<div class="fact">' + m.a + ' × ' + m.b + ' = ' + (m.a * m.b) + '</div>' +
+        '<div class="fact">' +
+          (isProb ? esc(m.q) + ' &rarr; ' + esc(m.correct)
+                  : m.a + ' × ' + m.b + ' = ' + (m.a * m.b)) +
+        '</div>' +
         '<div class="said">' + said + '</div>';
       list.appendChild(row);
     }
@@ -830,7 +1278,7 @@ function finishSession() {
 
   show('screen-done');
 
-  deliver({
+  var payload = {
     studentKey: studentKey,
     student: me.name,
     timestamp: new Date().toISOString(),
@@ -839,7 +1287,11 @@ function finishSession() {
     elapsedSeconds: Math.round(elapsed * 10) / 10,
     mode: S.focus === '' ? '' : S.focus,
     missed: S.missed
-  }, false);
+  };
+  // Only a Problems session carries these, so a facts round is sent exactly
+  // as it always was.
+  if (isProb) { payload.quiz = 'problems'; payload.topics = S.topics; }
+  deliver(payload, false);
 
   refreshSettings();     // pick up any dashboard change for the next round
 }
@@ -977,13 +1429,31 @@ el('pad').addEventListener('click', function (ev) {
 
 document.addEventListener('keydown', function (ev) {
   if (!acceptingInput) return;
+  // With the calculator open, a keyboard types into it, not into the answer.
+  if (!el('calc').hidden) {
+    var ck = (ev.key >= '0' && ev.key <= '9') || '.+-*/='.indexOf(ev.key) !== -1 ? ev.key
+           : ev.key === 'Enter' ? '=' : ev.key === 'Backspace' ? 'del'
+           : ev.key === 'Escape' ? 'back' : '';
+    if (ck) calcPress(ck);
+    return;
+  }
   if (ev.key >= '0' && ev.key <= '9') press(ev.key);
+  else if (ev.key === '.') press('dot');
+  else if (ev.key === '-') press('neg');
   else if (ev.key === 'Backspace') press('del');
   else if (ev.key === 'Enter') press('go');
 });
 
-el('startBtn').addEventListener('click', startSession);
-el('againBtn').addEventListener('click', startSession);
+el('calc').addEventListener('click', function (ev) {
+  var btn = ev.target.closest('button[data-c]');
+  if (btn && acceptingInput) calcPress(btn.getAttribute('data-c'));
+});
+
+el('startBtn').addEventListener('click', function () { startSession('facts'); });
+el('probBtn').addEventListener('click', function () { startSession('problems'); });
+// "Again" repeats whichever quiz was just finished.
+el('againBtn').addEventListener('click', function () { startSession(S ? S.kind : 'facts'); });
+el('homeBtn').addEventListener('click', function () { paintStart(); show('screen-start'); });
 el('soundBtn').addEventListener('click', function () { setSoundOn(!soundOn()); });
 el('switchBtn').addEventListener('click', function () { paintPicker(); show('screen-pick'); });
 el('retryBtn').addEventListener('click', function () {
@@ -1001,6 +1471,7 @@ document.addEventListener('visibilitychange', function () {
 
 (function init() {
   el('ver').textContent = APP_VERSION;
+  calcReset();
   paintSoundBtn();
   loadSettings();
   paintPicker();

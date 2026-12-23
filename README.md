@@ -134,6 +134,8 @@ Open the dashboard, tap that kid's tab, scroll to the bottom. You can change:
 | Smallest number | e.g. 3 skips every ×2 fact |
 | Largest number | |
 | Problems per session | |
+| Problems quiz topics | tick any to give that kid the second quiz (see below) |
+| Problems per quiz / seconds per problem | for the Problems quiz only |
 
 Tap **Save**. The change is stored in the Sheet, and the kid's phone picks it up the
 next time the app opens.
@@ -141,6 +143,31 @@ next time the app opens.
 > **The dashboard is the only place this works.** Editing the numbers in `config.js`
 > does nothing for a kid who already exists in the Sheet — that block is just a
 > fallback for a phone that has never reached the network.
+
+### The Problems quiz
+
+A second, slower quiz for harder material. A kid who has at least one topic ticked
+on the dashboard gets two buttons on their start screen: **Math Facts** (the timed
+drill, unchanged) and **Problems**.
+
+| Topic | What it asks |
+|---|---|
+| Squares & roots | `13²`, `√144`, and roots like `√50` rounded to 1 decimal place |
+| Right triangles | a labeled triangle: find the hypotenuse, or a missing leg |
+| Solve for x | `3x + 4 = 19`, `x/4 − 3 = 2`, `3(x + 2) = 21`, `7x − 5 = 3x + 11`; some answers are negative |
+
+- There is a **calculator built into the quiz screen** (four functions, square and
+  square root). Use that one or a real one on the table. Switching to the phone's
+  own calculator app puts the quiz in the background and the problem is lost.
+- The calculator works left to right as keys are pressed. A hypotenuse for legs 5
+  and 7 is `5 x² + 7 x² = √`.
+- Triangle answers are rounded to 1 decimal place; `8.6` and `8.60` both count.
+- The timer defaults to 90 seconds a problem and 8 problems. A timeout is a miss.
+- Problems are picked at random from the ticked topics, and misses are not re-asked.
+- Scores are kept apart from Math Facts: the notification says "Problems quiz", and
+  the dashboard has its own **Problems quiz** section with right answers by topic.
+- It needs the current `apps-script/Code.gs` deployed. Until then the Problems
+  button stays hidden and the dashboard says so.
 
 ### Adding a kid
 

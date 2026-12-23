@@ -49,7 +49,10 @@ window.MATH_CONFIG = {
       minFactor: 3,            // no ×2 problems
       maxFactor: 12,
       problemsPerSession: 20,
-      secondsPerProblem: 12
+      secondsPerProblem: 12,
+      probTopics: ['squares', 'triangles'],   // the Problems quiz; [] = off
+      probCount: 8,
+      probSeconds: 90
     },
     ellie: {
       name: 'Ellie',
@@ -63,7 +66,10 @@ window.MATH_CONFIG = {
       minFactor: 2,
       maxFactor: 12,
       problemsPerSession: 20,
-      secondsPerProblem: 14
+      secondsPerProblem: 14,
+      probTopics: ['algebra', 'squares'],
+      probCount: 8,
+      probSeconds: 90
     }
   },
 

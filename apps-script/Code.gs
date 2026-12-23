@@ -2,8 +2,9 @@
  * Math Facts logger — Caleb and Ellie
  * Google Apps Script web app, bound to the results Spreadsheet.
  *
- *   doPost  <-  the quiz posts a finished session; we validate it, append a
- *               row, then push a notification to ntfy.
+ *   doPost  <-  the quiz posts a finished session (a Math Facts round, or a
+ *               Problems quiz marked quiz:'problems'); we validate it, append
+ *               a row, then push a notification to ntfy.
  *           <-  the dashboard posts {type:'settings'} to change a kid's
  *               range / problem count / timer.
  *   doGet   ->  the dashboard reads sessions + settings as JSON.
@@ -78,14 +79,26 @@ var CONFIG = {
 // unknown student, which is a confusing way to fail.
 // focus: '' means a mixed round. A number drills that table, e.g. 12 gives
 // 12×3 … 12×12 shuffled, with the orientation flipped at random.
+//
+// probTopics switches on the second quiz ("Problems": longer questions, a
+// calculator, a slow timer). [] means that kid does not get it. These are
+// also what an existing Settings row falls back to while its ProbTopics cell
+// is still blank, i.e. until the dashboard has saved that kid once.
 var DEFAULT_STUDENTS = [
   { key: 'caleb', name: 'Caleb', minFactor: 3, maxFactor: 12,
-    problemsPerSession: 20, secondsPerProblem: 12, focus: '' },
+    problemsPerSession: 20, secondsPerProblem: 12, focus: '',
+    probTopics: ['squares', 'triangles'], probCount: 8, probSeconds: 90 },
   { key: 'ellie', name: 'Ellie', minFactor: 1, maxFactor: 10,
-    problemsPerSession: 10, secondsPerProblem: 20, focus: '' },
+    problemsPerSession: 10, secondsPerProblem: 20, focus: '',
+    probTopics: [], probCount: 8, probSeconds: 90 },
   { key: 'daniel', name: 'Daniel', minFactor: 2, maxFactor: 12,
-    problemsPerSession: 20, secondsPerProblem: 14, focus: '' }
+    problemsPerSession: 20, secondsPerProblem: 14, focus: '',
+    probTopics: ['algebra', 'squares'], probCount: 8, probSeconds: 90 }
 ];
+
+// The Problems quiz topics. The quiz generates the questions; this list only
+// decides which topic names are accepted from the dashboard and the quiz.
+var PROB_TOPICS = ['squares', 'triangles', 'algebra'];
 // ====================================================================
 
 var HEADERS = [
@@ -100,7 +113,10 @@ var HEADERS = [
   'AvgSecPerProblem', // I
   'MissedCount',      // J
   'Missed',           // K - JSON: [{a,b,correct,given,timeout}, ...]
-  'Mode'              // L - '' for a mixed round, or the table drilled, e.g. 12
+                      //     Problems quiz: [{q,correct,given,timeout,topic}, ...]
+  'Mode',             // L - '' for a mixed round, or the table drilled, e.g. 12
+  'Quiz',             // M - '' for Math Facts, 'problems' for the Problems quiz
+  'Topics'            // N - Problems quiz only, JSON: {topic: [right, asked]}
 ];
 
 // Focus is appended rather than slotted in before UpdatedAt on purpose: adding
@@ -108,14 +124,19 @@ var HEADERS = [
 // upgrades itself by writing one header cell.
 var SETTINGS_HEADERS = [
   'Key', 'Name', 'MinFactor', 'MaxFactor', 'ProblemsPerSession',
-  'SecondsPerProblem', 'UpdatedAt', 'Focus'
+  'SecondsPerProblem', 'UpdatedAt', 'Focus',
+  'ProbTopics',       // I - 'squares,triangles' | 'none' | blank = never set
+  'ProbCount',        // J - problems per Problems quiz
+  'ProbSeconds'       // K - seconds per problem in the Problems quiz
 ];
 
 // Guard rails applied to whatever the dashboard sends.
 var LIMITS = {
   factor: { min: 1, max: 20 },
   problems: { min: 5, max: 100 },
-  seconds: { min: 3, max: 60 }
+  seconds: { min: 3, max: 60 },
+  probCount: { min: 3, max: 50 },
+  probSeconds: { min: 15, max: 600 }
 };
 
 
@@ -174,7 +195,9 @@ function saveSession_(payload) {
       s.total ? Math.round((s.elapsedSeconds / s.total) * 100) / 100 : 0,
       s.missed.length,
       JSON.stringify(s.missed),
-      s.mode === '' ? '' : s.mode
+      s.mode === '' ? '' : s.mode,
+      s.quiz,
+      s.quiz === 'problems' ? JSON.stringify(s.topics) : ''
     ]);
   } finally {
     lock.releaseLock();
@@ -227,11 +250,13 @@ function validateSession_(p, settings) {
     return { ok: false, error: 'bad elapsedSeconds' };
   }
 
+  var quiz = (p.quiz === 'problems') ? 'problems' : '';
+
   var missed = [];
   if (Array.isArray(p.missed)) {
     missed = p.missed
       .slice(0, CONFIG.MAX_PROBLEMS)
-      .map(cleanMiss_)
+      .map(quiz === 'problems' ? cleanProblemMiss_ : cleanMiss_)
       .filter(function (m) { return m !== null; });
   }
 
@@ -248,7 +273,9 @@ function validateSession_(p, settings) {
       total: total,
       elapsedSeconds: Math.round(elapsed * 10) / 10,
       missed: missed,
-      mode: normalizeFocus_(p.mode)
+      mode: quiz === 'problems' ? '' : normalizeFocus_(p.mode),
+      quiz: quiz,
+      topics: quiz === 'problems' ? cleanTopicTally_(p.topics) : {}
     }
   };
 }
@@ -284,6 +311,76 @@ function cleanMiss_(m) {
 }
 
 
+/**
+ * A Problems quiz miss. There is no a x b to recompute the answer from, so
+ * the question text and the right answer are stored as the quiz sent them.
+ */
+function cleanProblemMiss_(m) {
+  if (!m || typeof m !== 'object') return null;
+  var q = String(m.q == null ? '' : m.q).slice(0, 80);
+  if (!q) return null;
+  var given = (m.given === null || m.given === undefined) ? '' : String(m.given).slice(0, 12);
+  var topic = String(m.topic || '');
+  return {
+    q: q,
+    correct: String(m.correct == null ? '' : m.correct).slice(0, 12),
+    given: given,
+    timeout: !!m.timeout,
+    topic: PROB_TOPICS.indexOf(topic) === -1 ? '' : topic
+  };
+}
+
+
+/** {topic: [right, asked]} for known topics only, with sane counts. */
+function cleanTopicTally_(raw) {
+  var out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (var i = 0; i < PROB_TOPICS.length; i++) {
+    var t = raw[PROB_TOPICS[i]];
+    if (!Array.isArray(t)) continue;
+    var asked = Math.round(Number(t[1]));
+    var right = Math.round(Number(t[0]));
+    if (!isFinite(asked) || asked < 1 || asked > CONFIG.MAX_PROBLEMS) continue;
+    if (!isFinite(right) || right < 0) right = 0;
+    out[PROB_TOPICS[i]] = [Math.min(right, asked), asked];
+  }
+  return out;
+}
+
+
+/**
+ * Topic list from an array or a 'squares,triangles' cell. Returns null when
+ * the value was never set (blank / missing), so the caller can tell "not set
+ * yet" from an explicit "none".
+ */
+function cleanTopics_(value) {
+  if (value === null || value === undefined) return null;
+  var parts;
+  if (Array.isArray(value)) {
+    parts = value;
+  } else {
+    var text = String(value).trim().toLowerCase();
+    if (!text) return null;
+    parts = text.split(/[\s,]+/);
+  }
+  var out = [];
+  for (var i = 0; i < PROB_TOPICS.length; i++) {
+    for (var j = 0; j < parts.length; j++) {
+      if (String(parts[j]).trim().toLowerCase() === PROB_TOPICS[i]) { out.push(PROB_TOPICS[i]); break; }
+    }
+  }
+  return out;
+}
+
+
+function defaultStudent_(key) {
+  for (var i = 0; i < DEFAULT_STUDENTS.length; i++) {
+    if (DEFAULT_STUDENTS[i].key === key) return DEFAULT_STUDENTS[i];
+  }
+  return null;
+}
+
+
 /* ----------------------------- settings ----------------------------- */
 
 function saveSettings_(payload) {
@@ -306,7 +403,8 @@ function saveSettings_(payload) {
 
     var incoming = payload.students[keys[i]] || {};
     var base = current[key] || { key: key, name: key, minFactor: 2, maxFactor: 12,
-                                 problemsPerSession: 20, secondsPerProblem: 10, focus: '' };
+                                 problemsPerSession: 20, secondsPerProblem: 10, focus: '',
+                                 probTopics: [], probCount: 8, probSeconds: 90 };
 
     var name = String(incoming.name == null ? base.name : incoming.name).trim().slice(0, 30);
     if (!name) return json_({ ok: false, error: 'name cannot be empty' });
@@ -323,6 +421,11 @@ function saveSettings_(payload) {
       problemsPerSession: clampInt_(incoming.problemsPerSession, base.problemsPerSession, LIMITS.problems),
       secondsPerProblem: clampInt_(incoming.secondsPerProblem, base.secondsPerProblem, LIMITS.seconds),
       focus: (incoming.focus === undefined) ? (base.focus || '') : normalizeFocus_(incoming.focus),
+      probTopics: (incoming.probTopics === undefined)
+        ? (base.probTopics || [])
+        : (cleanTopics_(incoming.probTopics) || []),
+      probCount: clampInt_(incoming.probCount, base.probCount || 8, LIMITS.probCount),
+      probSeconds: clampInt_(incoming.probSeconds, base.probSeconds || 90, LIMITS.probSeconds),
       updatedAt: new Date().toISOString()
     };
   }
@@ -371,10 +474,26 @@ function readSettings_() {
       problemsPerSession: Number(r[4]) || 20,
       secondsPerProblem: Number(r[5]) || 10,
       updatedAt: cellToIso_(r[6]),
-      focus: normalizeFocus_(r[7])
+      focus: normalizeFocus_(r[7]),
+      probTopics: topicsFromCell_(key, r[8]),
+      probCount: clampInt_(r[9] === '' ? NaN : r[9], 8, LIMITS.probCount),
+      probSeconds: clampInt_(r[10] === '' ? NaN : r[10], 90, LIMITS.probSeconds)
     };
   }
   return out;
+}
+
+
+/**
+ * A blank ProbTopics cell means the row predates the Problems quiz, so it
+ * takes that kid's default (nothing, for a kid added on the dashboard).
+ * Once saved, an empty choice is written as 'none' and stays off.
+ */
+function topicsFromCell_(key, cell) {
+  var topics = cleanTopics_(cell);
+  if (topics !== null) return topics;
+  var d = defaultStudent_(key);
+  return (d && d.probTopics) ? d.probTopics.slice() : [];
 }
 
 
@@ -386,7 +505,10 @@ function writeSettings_(settingsObj) {
     return [s.key, s.name, s.minFactor, s.maxFactor,
             s.problemsPerSession, s.secondsPerProblem,
             s.updatedAt || new Date().toISOString(),
-            (s.focus === '' || s.focus === undefined) ? '' : s.focus];
+            (s.focus === '' || s.focus === undefined) ? '' : s.focus,
+            (s.probTopics && s.probTopics.length) ? s.probTopics.join(',') : 'none',
+            s.probCount || 8,
+            s.probSeconds || 90];
   });
 
   var lock = LockService.getScriptLock();
@@ -450,15 +572,18 @@ function notify_(s) {
     throw new Error('NOTIFY_VIA is ' + via + ' but NOTIFY_EMAIL is empty');
   }
 
-  var body = 'Finished: ' + s.score + '/' + s.total + ' in ' + mmss_(s.elapsedSeconds) +
-             (s.mode === '' ? '' : ' (' + s.mode + 'x table)');
+  var isProblems = (s.quiz === 'problems');
+  var body = (isProblems ? 'Problems quiz: ' : 'Finished: ') +
+             s.score + '/' + s.total + ' in ' + mmss_(s.elapsedSeconds) +
+             ((isProblems || s.mode === '' || s.mode === undefined) ? '' : ' (' + s.mode + 'x table)');
 
   if (s.missed.length) {
     body += '\nMissed: ' + s.missed.map(function (m) {
       var said = m.timeout ? 'ran out of time'
                : (m.given === '' ? 'left blank' : 'said ' + m.given);
+      if (isProblems) return m.q + ' = ' + m.correct + ' (' + said + ')';
       return m.a + 'x' + m.b + '=' + m.correct + ' (' + said + ')';
-    }).join(', ');
+    }).join(isProblems ? '\n' : ', ');
   } else {
     body += '\nNo misses.';
   }
@@ -466,7 +591,8 @@ function notify_(s) {
   var pct = Math.round((100 * s.score) / s.total);
   var tags = pct === 100 ? 'tada' : (pct >= 80 ? 'white_check_mark' : 'warning');
 
-  var title = ascii_(ntfyTitle_() + ' - ' + s.student + ' ' + s.score + '/' + s.total);
+  var title = ascii_((isProblems ? 'Math problems' : ntfyTitle_()) +
+                     ' - ' + s.student + ' ' + s.score + '/' + s.total);
   var problem = '';
 
   // 'email' / 'both': send it, and for 'email' we are done - no ntfy attempt,
@@ -601,7 +727,9 @@ function doGet(e) {
           avgSecPerProblem: Number(r[8]) || 0,
           missedCount: Number(r[9]) || 0,
           missed: missed,
-          mode: normalizeFocus_(r[11])
+          mode: normalizeFocus_(r[11]),
+          quiz: String(r[12] || '') === 'problems' ? 'problems' : '',
+          topics: parseTopicCell_(r[13])
         });
       }
     }
@@ -623,6 +751,12 @@ function doGet(e) {
   } catch (err) {
     return json_({ ok: false, error: String(err) });
   }
+}
+
+
+function parseTopicCell_(cell) {
+  if (!cell) return {};
+  try { return cleanTopicTally_(JSON.parse(String(cell))); } catch (e) { return {}; }
 }
 
 
@@ -710,7 +844,9 @@ function getSettingsSheet_() {
     var now = new Date().toISOString();
     var seed = DEFAULT_STUDENTS.map(function (s) {
       return [s.key, s.name, s.minFactor, s.maxFactor,
-              s.problemsPerSession, s.secondsPerProblem, now, s.focus || ''];
+              s.problemsPerSession, s.secondsPerProblem, now, s.focus || '',
+              (s.probTopics && s.probTopics.length) ? s.probTopics.join(',') : 'none',
+              s.probCount || 8, s.probSeconds || 90];
     });
     sh.getRange(2, 1, seed.length, SETTINGS_HEADERS.length).setValues(seed);
     return sh;
@@ -750,7 +886,9 @@ function ensureDefaultStudents_(sh) {
   var now = new Date().toISOString();
   var rows = missing.map(function (s) {
     return [s.key, s.name, s.minFactor, s.maxFactor,
-            s.problemsPerSession, s.secondsPerProblem, now, s.focus || ''];
+            s.problemsPerSession, s.secondsPerProblem, now, s.focus || '',
+            (s.probTopics && s.probTopics.length) ? s.probTopics.join(',') : 'none',
+            s.probCount || 8, s.probSeconds || 90];
   });
   sh.getRange(sh.getLastRow() + 1, 1, rows.length, SETTINGS_HEADERS.length).setValues(rows);
 }
@@ -815,6 +953,22 @@ function testAppendRow() {
     }
   };
   Logger.log(doPost(fake).getContent());
+}
+
+/** Editor > pick testProblemsNotification > Run. Same, for the Problems quiz. */
+function testProblemsNotification() {
+  notify_({
+    student: 'Caleb',
+    quiz: 'problems',
+    score: 6,
+    total: 8,
+    elapsedSeconds: 412,
+    mode: '',
+    missed: [
+      { q: 'legs 5 and 7, hypotenuse?', correct: '8.6', given: '12', timeout: false, topic: 'triangles' },
+      { q: '\u221A144', correct: '12', given: '', timeout: true, topic: 'squares' }
+    ]
+  });
 }
 
 /** Editor > pick showSettings > Run, then View > Logs. */

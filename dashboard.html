@@ -113,6 +113,20 @@
   }
   .session .when small b.mode{color:#a78bfa;font-weight:800}
   .field input:focus{outline:2px solid var(--accent);border-color:transparent}
+  .field input[type=checkbox]{width:26px;height:26px;padding:0;accent-color:#a78bfa}
+  .subhead{margin:18px 0 2px;padding-top:14px;border-top:1px solid var(--line);
+           font-size:13px;font-weight:800;color:#c9b8ff;letter-spacing:.04em}
+  .subhead small{display:block;margin-top:4px;font-weight:500;color:var(--muted);
+                 letter-spacing:0;line-height:1.5}
+  .topic{display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line)}
+  .topic:last-child{border-bottom:0}
+  .topic .tname{font-size:15px;font-weight:700;width:118px;flex:none}
+  .topic .bar{flex:1;height:8px;border-radius:99px;background:#0d1424;overflow:hidden}
+  .topic .bar i{display:block;height:100%;border-radius:99px;background:#a78bfa}
+  .topic .tnum{font-size:13px;color:var(--muted);width:86px;flex:none;text-align:right}
+  .topic .tnum b{color:var(--ink)}
+  .session .when small .pm{display:block;margin-top:2px}
+  .session .when small .pm em{font-style:normal;color:#ffb3b3}
   .save{
     margin-top:14px;width:100%;border:0;border-radius:14px;padding:15px;
     font-size:17px;font-weight:800;background:var(--accent);color:#04121f;
@@ -303,6 +317,10 @@ function normalize(rows) {
       elapsed: elapsed,
       perProblem: total ? elapsed / total : 0,
       mode: (r.mode === null || r.mode === undefined || r.mode === '') ? '' : String(r.mode),
+      // '' = a Math Facts round, 'problems' = the Problems quiz. They are
+      // never mixed in a chart: a 90-second triangle is not a 12-second fact.
+      quiz: r.quiz === 'problems' ? 'problems' : '',
+      topics: (r.topics && typeof r.topics === 'object') ? r.topics : {},
       missed: Array.isArray(r.missed) ? r.missed : []
     };
   }).filter(function (s) { return s.total > 0 && !isNaN(s.when.getTime()); });
@@ -327,6 +345,8 @@ function fallbackStudents() {
       problemsPerSession: Number(s.problemsPerSession) || 20,
       secondsPerProblem: Number(s.secondsPerProblem) || 10,
       focus: (s.focus === undefined || s.focus === null) ? '' : s.focus
+      // No probTopics on purpose: this roster is only used with a script too
+      // old to store them, and their absence is what hides those fields.
     };
   }
   return out;
@@ -347,8 +367,99 @@ function displayName(key) {
   return key;
 }
 
+/** Math Facts rounds only — what every existing chart is built from. */
 function sessionsFor(key) {
-  return ALL.filter(function (s) { return s.key === key; });
+  return ALL.filter(function (s) { return s.key === key && s.quiz === ''; });
+}
+
+function problemSessionsFor(key) {
+  return ALL.filter(function (s) { return s.key === key && s.quiz === 'problems'; });
+}
+
+var TOPIC_NAMES = { squares: 'Squares & roots', triangles: 'Right triangles', algebra: 'Solve for x' };
+var TOPIC_ORDER = ['squares', 'triangles', 'algebra'];
+var TOPIC_HINTS = {
+  squares: '13², √144, and roots like √50 to 1 decimal',
+  triangles: 'find the hypotenuse or a missing leg',
+  algebra: 'equations like 3x + 4 = 19, some negative answers'
+};
+
+/**
+ * The Problems quiz gets one section of its own: totals, how each topic is
+ * going, and the recent sessions with what was missed. '' when this kid has
+ * neither topics switched on nor any Problems sessions.
+ */
+function problemsSection(key) {
+  var probs = problemSessionsFor(key);
+  var s = SETTINGS[key];
+  var enabled = !!(s && s.probTopics && s.probTopics.length);
+  if (!probs.length && !enabled) return '';
+
+  if (!probs.length) {
+    return section('problems', 'Problems quiz',
+      '<div class="empty">No Problems quiz finished yet. ' + esc(displayName(key)) +
+      ' has a <b>Problems</b> button on the start screen.</div>');
+  }
+
+  var last5 = probs.slice(-5);
+  var acc = avg(last5.map(function (x) { return x.accuracy; }));
+  var per = avg(last5.map(function (x) { return x.perProblem; }));
+
+  var html = '<div class="tiles">' +
+    '<div class="tile"><b>' + probs.length + '</b><span>problem sessions</span></div>' +
+    '<div class="tile"><b>' + pct(acc) + '</b><span>accuracy, last ' + last5.length + '</span></div>' +
+    '</div>';
+
+  // By topic, over the same window the trouble list uses.
+  var win = probs.slice(-CONFIG.TROUBLE_WINDOW);
+  var tally = {};
+  win.forEach(function (x) {
+    for (var t in x.topics) {
+      if (!Object.prototype.hasOwnProperty.call(x.topics, t)) continue;
+      var pair = x.topics[t];
+      if (!Array.isArray(pair)) continue;
+      if (!tally[t]) tally[t] = [0, 0];
+      tally[t][0] += Number(pair[0]) || 0;
+      tally[t][1] += Number(pair[1]) || 0;
+    }
+  });
+  var rows = '';
+  TOPIC_ORDER.forEach(function (t) {
+    if (!tally[t] || !tally[t][1]) return;
+    var frac = tally[t][0] / tally[t][1];
+    rows += '<div class="topic"><div class="tname">' + esc(TOPIC_NAMES[t]) + '</div>' +
+            '<div class="bar"><i style="width:' + Math.round(frac * 100) + '%"></i></div>' +
+            '<div class="tnum"><b>' + tally[t][0] + '/' + tally[t][1] + '</b> · ' + pct(frac) +
+            '</div></div>';
+  });
+  if (rows) {
+    html += '<div class="trouble" style="margin-top:10px">' + rows + '</div>' +
+            '<div class="cap" style="padding:8px 4px 0;color:#9fb0d0;font-size:12px">' +
+            'Right answers by topic over the last ' + win.length + ' session' +
+            (win.length === 1 ? '' : 's') + ' · about ' + Math.round(per) +
+            's per problem lately.</div>';
+  }
+
+  html += '<div style="margin-top:12px">';
+  probs.slice(-8).reverse().forEach(function (x) {
+    var cls = x.accuracy >= 0.9 ? 'a' : (x.accuracy >= 0.75 ? 'b' : 'c');
+    var when = x.when.toLocaleDateString([], { weekday: 'short', month: 'numeric', day: 'numeric' }) +
+               ', ' + x.when.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    var misses = x.missed.length ? '' : 'no misses';
+    x.missed.forEach(function (m) {
+      var said = m.timeout ? 'ran out of time'
+               : (m.given === '' || m.given === undefined ? 'left blank' : 'said ' + m.given);
+      misses += '<span class="pm">' + esc(m.q) + ' = ' + esc(m.correct) +
+                ' <em>(' + esc(said) + ')</em></span>';
+    });
+    html += '<div class="session"><div class="when">' + esc(when) +
+            '<small>' + mmss(x.elapsed) + ' · ' + Math.round(x.perProblem) + 's per problem' +
+            (x.missed.length ? '' : '<br>') + misses + '</small></div>' +
+            '<div class="badge ' + cls + '">' + x.score + '/' + x.total + '</div></div>';
+  });
+  html += '</div>';
+
+  return section('problems', 'Problems quiz', html);
 }
 
 function renderTabs(keys) {
@@ -569,6 +680,31 @@ function settingsCard(key) {
           'not for measuring.</small></label>' +
           '<select id="setFocus">' + opts + '</select></div>';
 
+  // The second quiz. probTopics is missing entirely on an Apps Script that
+  // predates it, and that script would file a Problems session as a facts
+  // round — so say what to do rather than show switches that cannot save.
+  html += '<div class="subhead">PROBLEMS QUIZ<small>A second, slower quiz with a ' +
+          'built-in calculator. Tick at least one topic and a Problems button ' +
+          'appears on ' + esc(s.name) + '&rsquo;s start screen; untick them all ' +
+          'to take it away.</small></div>';
+  if (s.probTopics === undefined) {
+    html += '<div class="field"><label>Not available yet<small>The Apps Script is ' +
+            'older than this page. Paste the current apps-script/Code.gs into the ' +
+            'script editor, re-enter the ntfy topic, and deploy a new version.' +
+            '</small></label></div>';
+  } else {
+    TOPIC_ORDER.forEach(function (t) {
+      html += '<div class="field"><label for="setTopic_' + t + '">' + esc(TOPIC_NAMES[t]) +
+              '<small>' + esc(TOPIC_HINTS[t]) + '</small></label>' +
+              '<input type="checkbox" id="setTopic_' + t + '"' +
+              (s.probTopics.indexOf(t) !== -1 ? ' checked' : '') + '></div>';
+    });
+    html += field_('setProbCount', 'Problems per quiz', '', s.probCount, 'number', 3, 50);
+    html += field_('setProbSeconds', 'Seconds per problem',
+                   '90 is a minute and a half; a timeout is a miss', s.probSeconds,
+                   'number', 15, 600);
+  }
+
   if (PIN_REQUIRED) {
     html += field_('setPin', 'Parent PIN', 'required to save changes',
                    localStorage.getItem(PIN_KEY) || '', 'text');
@@ -715,6 +851,16 @@ function wireSettings(key) {
       problemsPerSession: Number(el('setProblems').value),
       focus: el('setFocus') ? el('setFocus').value : ''
     };
+    // Sent only when the fields exist, so an older script's rows are left
+    // exactly as they were.
+    if (el('setProbCount')) {
+      body.probTopics = TOPIC_ORDER.filter(function (t) {
+        var box = el('setTopic_' + t);
+        return box && box.checked;
+      });
+      body.probCount = Number(el('setProbCount').value);
+      body.probSeconds = Number(el('setProbSeconds').value);
+    }
 
     if (!body.name) { msg.className = 'saveMsg bad'; msg.textContent = 'Name cannot be empty.'; return; }
     if (body.minFactor > body.maxFactor) {
@@ -748,6 +894,10 @@ function wireSettings(key) {
         msg.textContent = 'Saved. It applies on ' + displayName(key) +
                           '’s next round — the app picks it up next time it opens.';
         renderTabs(studentKeys());
+        // The Problems section appears or disappears with the topics, so
+        // redraw it in place instead of waiting for a refresh.
+        var slot = el('problemsSlot');
+        if (slot) { slot.innerHTML = problemsSection(key); wireSections(); }
       })
       .catch(function (err) {
         btn.disabled = false;
@@ -786,8 +936,9 @@ function render() {
   }
 
   if (!sessions.length) {
-    html += '<div class="empty">No sessions logged for ' + esc(displayName(key)) + ' yet.' +
-            '<br><br>Once a round is finished on the quiz app, it shows up here.</div>';
+    html += '<div class="empty">No Math Facts sessions logged for ' + esc(displayName(key)) +
+            ' yet.<br><br>Once a round is finished on the quiz app, it shows up here.</div>';
+    html += '<div id="problemsSlot">' + problemsSection(key) + '</div>';
     html += section('settings', esc(displayName(key)) + '&rsquo;s settings', settingsCard(key));
     if (!STALE_SCRIPT) html += section('addkid', 'Add a kid', addKidCard(), false);
     html += sheetLink();
@@ -933,6 +1084,9 @@ function render() {
             '</div>';
   });
   html += section('recent', 'Recent sessions', recentHtml);
+
+  /* ---- the other quiz ---- */
+  html += '<div id="problemsSlot">' + problemsSection(key) + '</div>';
 
   /* ---- settings ---- */
   html += section('settings', esc(displayName(key)) + '&rsquo;s settings',
