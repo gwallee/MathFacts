@@ -2,7 +2,8 @@
 
 Timed multiplication-facts PWA for Brian's kids — **Caleb** (13), **Daniel** (11,
 strong at mental math, doing algebra) and **Ellie** (younger) — plus a parent
-dashboard. Since v1.6 it also has a second, slower "Problems" quiz (see below). Sibling project to Palabritas (`C:\Users\brian\Desktop\Spelling`) and
+dashboard. Kids can be added and removed from the dashboard; the roster lives in the
+Sheet. Since v1.11 it also has a second, slower "Problems" quiz (see below). Sibling project to Palabritas (`C:\Users\brian\Desktop\Spelling`) and
 deliberately follows the same shape: vanilla HTML/CSS/JS, no build step, no
 dependencies, GitHub Pages, Add to Home Screen.
 
@@ -16,7 +17,7 @@ dependencies, GitHub Pages, Add to Home Screen.
 quiz (index.html) --POST session--> Apps Script doPost --> Sessions tab
                   --GET  settings-->            doGet   <-- Settings tab
                                         |
-                                        +--UrlFetchApp--> ntfy.sh --> Brian's phone
+          time-driven trigger: sendPendingNotifications --UrlFetchApp--> ntfy.sh --> phone
 dashboard.html    --GET  all-------->            doGet   <-- both tabs
                   --POST settings--->            doPost  --> Settings tab
 ```
@@ -31,7 +32,7 @@ in or out.
   Problems quiz, which Brian asked for in Dec 2026 — do not fold it into the facts
   drill.) **Per kid** ranges: Caleb 3–12 (Brian explicitly excluded ×2 —
   "don't need 5 x 2, but I do want 5 x 3" — and capped it at 12, "don't go past 12
-  either"); Ellie 1–10 at 12 seconds.
+  either"); Ellie 1–10 (20s per problem as of v1.6; the Sheet is authoritative).
 - Timeout counts as a miss.
 - **Purely random selection — no adaptive weighting.** Misses are logged for analysis
   on the dashboard, never re-asked in the session. (This is the opposite of Palabritas,
@@ -66,8 +67,26 @@ in or out.
     `manifest.webmanifest` as anything but `./`.
   - Settings resolution: `localStorage['mathfacts_settings_v1']` → `config.js`
     fallback, then a background `?settings=1` fetch updates both. `refreshSettings()`
-    deliberately **no-ops while a problem is on screen** so the rules never change
-    mid-session; `S.seconds` is frozen at session start for the same reason.
+    deliberately **no-ops for the whole round** (`inSession`, Start → score screen —
+    not `acceptingInput`, which is also off in the pause between problems); the copy
+    it saved is used next round. `S.seconds` is frozen at session start too. If the
+    current kid has been removed from the roster, the phone drops to the picker.
+  - **Timing (v1.6):** `ElapsedSeconds` is *answering time* — the sum, per problem,
+    of shown → answered (capped at the timer). The 0.45s/1.7s feedback pauses are
+    excluded; before v1.6 they were counted, which inflated seconds-per-problem and
+    tied it to the miss count. Expect a one-time step down in the dashboard speed
+    chart at v1.6.
+  - **Timeout keeps what was typed (v1.6):** `given` is whatever was on screen, so a
+    timeout with the right answer typed ("had 56, didn't press ✓") is distinguishable
+    from a blank. It still counts as a miss.
+  - **Sending:** `SEND_TIMEOUT_MS` (12s) only switches the message to "Still
+    sending…"; the request is abandoned at `SEND_GIVE_UP_MS` (60s), because the
+    usual cause of a slow reply is the ntfy hang *after* the row is stored.
+    Queue (`mathfacts_pending_v1`): a network failure stops a flush; a refusal does
+    not. A **permanent** refusal (`permanent: true` from the script, or a known
+    validation message from an older one) is moved to `mathfacts_rejected_v1` so it
+    can never block the scores behind it — it used to, forever. The server dedupes
+    on (studentKey, timestamp), so resends are safe.
   - Countdown is a `requestAnimationFrame` loop against a `performance.now()` deadline
     drawn as an SVG ring; rAF is throttled when the tab is hidden, so backgrounding the
     app mid-problem loses that problem — deliberate, it stops the timer being dodged.
@@ -79,18 +98,41 @@ in or out.
   shows each kid's `?student=` link for texting to them.
 - `apps-script/Code.gs` — the copy to paste into the Apps Script editor.
   - `doPost` branches on `payload.type`: `'settings'` → validate + rewrite the
-    `Settings` tab; anything else → a session (validate → append → push to ntfy, where
-    a push failure never fails the store).
+    `Settings` tab; anything else → a session (validate → append → **reply at once**).
+  - **Notification queue (v1.8):** the push is sent by `sendPendingNotifications()`,
+    run by a time-driven trigger that `installNotifyTrigger()` creates (run by hand,
+    once; every `NOTIFY_EVERY_MINUTES`, default 1). It walks the last 200 rows for a
+    waiting `Notified` cell, oldest first, stops the run at the first failure (each
+    failure can be a ~50s hang), retries on later runs up to 5 times, skips rows over
+    a day old, and holds the **document** lock — never the script lock doPost appends
+    under, or a hung push would stall uploads again. If no trigger exists
+    (`notifyTriggerInstalled_`, cached 10 min), doPost notifies inline as before, so
+    results never silently stop. The upgrade marks existing rows `n/a …` so history is
+    not re-pushed. `ScriptApp` needs a new permission: **approve it in the editor
+    (run installNotifyTrigger) before deploying the version**, or the web app can
+    fail every request. `doGet` returns `notify: {timer, waiting, gaveUp, lastError}`
+    for the dashboard banner.
   - `doGet` returns sessions + settings; `?settings=1` returns settings only (what the
     quiz asks for on every open); `?ping=1` is a health check.
   - Sessions are accepted by student **key or display name**, and only for a kid that
     exists in the `Settings` tab. Settings writes are clamped by `LIMITS`, never
-    trusted. `PARENT_PIN` (default `''`) optionally gates settings writes — it works
+    trusted. `{type:'settings', remove:[key]}` removes a kid (refuses the last one);
+    their sessions stay. `DEFAULT_STUDENTS` are seeded **once each**, recorded in the
+    Script Property `seededStudents` — previously any missing default kid was re-added
+    on every request, so removals never stuck. (On the first run of v1.6 a default kid
+    already missing from the Sheet is re-seeded once.) Session validation failures
+    return `permanent: true`. `PARENT_PIN` (default `''`) optionally gates settings writes — it works
     precisely because it is checked here and not in the public page source.
-  - `testNotification` / `testAppendRow` / `showSettings` are for running by hand.
-- `sw.js` — `CACHE = 'mathfacts-vN'`, **bump N on every deploy touching a cached
-  file**. `config.js` is network-first (a `SCRIPT_URL` edit lands next open); everything
-  else is cache-first with background refresh (code lands on the *second* open).
+  - `testNotification` / `testAppendRow` / `showSettings` / `testChoreBank` are for running
+    by hand. `testAppendRow` sends `test: true`, so its fake row earns no coins.
+- `sw.js` — since v1.7 **`APP_VERSION` in index.html is the only number to bump on
+  a deploy.** `CACHE = 'mathfacts-vN'` changes only when sw.js's own caching scheme
+  changes: every successful network fetch overwrites the cached copy, so a release
+  bump bought nothing once the pages went network-first. Pages and `config.js` are network-first
+  with a **2.5s cutoff** to the cache (`networkFirst()`); config.js needs it as much as
+  the pages, since it is a blocking script in `<head>`. Only `ok` responses are cached,
+  and an error response falls back to the cached copy. Icons and manifests are
+  cache-first with background refresh.
   Navigations are cached under their **bare path** — without that, `?student=ellie`
   misses the cache and offline breaks. Cross-origin requests — i.e. the Apps Script
   calls — are never intercepted.
@@ -109,18 +151,28 @@ Accuracy | ElapsedSeconds | AvgSecPerProblem | MissedCount | Missed`
   to `@` so Sheets does not reformat them into locale dates.
 - `StudentKey` is the stable id (`caleb`); `Student` is the display name *at the time
   of that session*, so renaming a kid does not rewrite history.
-- `Missed` is JSON: `[{a, b, correct, given, timeout}]`. `given` is `''` on a timeout.
-- Later columns, all appended so old rows just read blank: `Mode` (table drilled),
-  `Quiz` and `Topics` (Problems quiz, above).
+- `Missed` is JSON: `[{a, b, correct, given, timeout}]`. On a timeout `given` is what
+  was typed (`''` if nothing; always `''` before v1.6).
+- `Mode` (column L) is `''` for a mixed round or the table drilled (e.g. `7`).
+- `ElapsedSeconds` is answering time from v1.6, wall-clock (incl. pauses) before.
+- `Notified` (column M, v1.8): `''` waiting, ISO time sent, `retry N: why`,
+  `gave up: why`, `skipped: older than a day`, `failed (inline): why` (no trigger),
+  `n/a (before the notify queue)`.
+- `Coins` (column N, v1.9): Chore Bank coins. `''` waiting, `+N coins: …` sent,
+  `not sent: HTTP 4xx …` (refused, final; e.g. Ellie isn't in Chore Bank), `retry N: why`,
+  `gave up: why`, `skipped: older than a day`, `n/a (before coins)`, `n/a (test row)`.
+- `Quiz` (column O, v1.11): `''` Math Facts, `problems` the Problems quiz. `Topics`
+  (column P): Problems only, JSON `{topic: [right, asked]}`. A Problems row's `Missed`
+  is `[{q, correct, given, timeout, topic}]`.
 
 **`Settings`** — `Key | Name | MinFactor | MaxFactor | ProblemsPerSession |
-SecondsPerProblem | UpdatedAt`
+SecondsPerProblem | UpdatedAt | Focus`
 
 - Seeded from `DEFAULT_STUDENTS` in the script on first run, then owned by the
   dashboard. Rewritten wholesale on save, so a partial edit merges against the current
   row rather than blanking the untouched fields.
 
-## The Problems quiz (v1.6)
+## The Problems quiz (v1.11)
 
 Brian asked for harder problems (right triangles for Caleb, algebra for Daniel),
 said the kids would need a calculator and more time, and chose a **second quiz**
@@ -143,7 +195,7 @@ over mixing them into the facts drill. Start screen shows **Math Facts** and
   recompute from. A facts payload is byte-for-byte what it was before.
 - The dashboard never mixes the two: `sessionsFor()` is facts only and feeds every
   old chart; `problemSessionsFor()` feeds the one **Problems quiz** section.
-- **Version skew is handled by absence.** An Apps Script older than v1.6 returns
+- **Version skew is handled by absence.** An Apps Script older than v1.11 returns
   settings with no `probTopics`, and would store a Problems session as a facts round
   with its misses dropped. So no `probTopics` means: quiz hides the Problems button,
   dashboard shows "Not available yet" instead of the switches. Pages can therefore be
@@ -192,7 +244,8 @@ Hard-won detail, all of it seen in one evening:
   fastest way to tell a config fault from a network one. The Executions panel shows
   the real exception; the quiz screen never will.
 
-**Known, accepted, not yet fixed.** Measured about one ntfy failure in three. Brian
+**Fixed in v1.8 by the notification queue (above).** The history, for context:
+measured about one ntfy failure in three. Brian
 runs `'ntfy'` with `NOTIFY_EMAIL` set, so he always gets the result — but each
 failure still costs the 50s hang, which outlasts the quiz's 12s timeout, so roughly
 one session in three shows the kid "could not send" on a score that stored fine. He
@@ -231,7 +284,7 @@ git push origin main && git push origin main:gh-pages
   output lines, not the exception.
 - Pages auto-enabled itself the moment `gh-pages` was first pushed; it took about
   40 seconds to go from 404 to 200.
-- Remember the `sw.js` CACHE bump.
+- Bump `APP_VERSION` in index.html (the `sw.js` CACHE bump is no longer needed).
 - Editing the Apps Script requires **Deploy → Manage deployments → New version**, or
   the phones keep running the old code at the same URL.
 
@@ -266,11 +319,48 @@ git push origin main && git push origin main:gh-pages
   asked for a real app pushed to GitHub like Palabritas.
 - Brian still has to do the Google/ntfy setup in README steps 1–4 before scores go
   anywhere; `SCRIPT_URL` in `config.js` is still `''` as of v1.1.0.
-- v1.2–v1.5: Daniel added, single-table "focus" rounds (`Focus` / `Mode` columns),
-  add-a-kid on the dashboard, pages made network-first in `sw.js`. Not written up
-  here at the time; the code is the record.
-- v1.6 (2026-12-22): the Problems quiz and built-in calculator. `sw.js` at v14.
-  Needs the new `Code.gs` pasted and deployed (re-enter `NTFY_TOPIC`, and the other
-  CONFIG values Brian has set) before the Problems button appears.
-- No known open bugs. Not requested, do not add unless asked: adaptive/weighted problem
+- v1.6 (2026-11-06): review fixes — answering-time speed metric, typed-on-timeout,
+  "still sending" instead of a false failure, queue no longer blocked by a rejected
+  score, config.js cutoff in the SW, wake lock re-acquired after backgrounding,
+  settings frozen for the whole round, short-screen keypad, remove/restore a kid on
+  the dashboard. Needs the new `Code.gs` pasted and deployed as a new version (the
+  quiz and dashboard degrade safely against the old one, except Remove).
+- v1.7 (2026-11-06): personal best breaks accuracy ties on speed (history entries
+  gain `a`, answering seconds; untimed pre-v1.7 entries never win a speed tie and
+  give way to a timed one), "Perfect again!" / "fastest yet" on the score screen;
+  dashboard rebuilds after a save and its Practice list follows the range as typed;
+  dashboard keeps the last good reply in `localStorage['mathfacts_dash_data_v1']`
+  and shows it when offline or the script fails, and registers the SW itself; one
+  version number (see sw.js).
+- v1.8 (2026-12-03): notifications sent from a timer instead of inside doPost
+  (`Notified` column, retries, dashboard banner); README brought up to date.
+- v1.9 (2026-12-13): Chore Bank coins (`gwallee/Chore-Tracker`, see its
+  `MATHFACTS_INTEGRATION.md`). Apps Script only: `sendPendingCoins_` posts each stored
+  session to `POST /api/coins/earn` — from the notify timer, before the ntfy pushes, or
+  inline in doPost when no timer is installed. Token and address in **Script Properties**
+  (`CHOREBANK_TOKEN`, optional `CHOREBANK_URL`), never in CONFIG or the public pages.
+  Amount = `round(10 × accuracy)`; Chore Bank owns the session order, cap and bonuses
+  and dedupes on `session_id = mf-<key>-<timestamp>`. Deliberately no mastery weighting
+  (the quiz stays non-adaptive). Verified with a Node harness of Code.gs against a local
+  Chore Bank (upgrade, inline, timer, 404, retries, day-old skip, duplicates).
+  Known: the public /exec URL accepts sessions from anyone, so a fake session could earn
+  coins; Chore Bank's daily cap (40) bounds it.
+  Later the same day: doPost now sends the session's coins **inline, timer or not** (after
+  releasing the lock), and returns Chore Bank's reply as `coins: {coins, balance, streak,
+  counted, message}` (null when not sent), which the score screen shows ("🪙 +16 coins!").
+  If Chore Bank can't be reached the cell says `retry 1` and the timer finishes the job; a
+  double send is harmless. `APP_VERSION` v1.9.
+- v1.10 (2026-12-13): embedded mode for Chore Bank's **Math Facts** tab (an iframe of
+  `?student=<kid>`). `EMBEDDED` (`self !== top`) hides the Switch button (no earning coins as
+  a sibling), skips service-worker registration, and after a stored score posts
+  `{type:'mathfacts:sent'}` to the parent so Chore Bank refreshes its balance. Storage in the
+  iframe is partitioned, so history/bests there are separate from the home-screen app's.
+- v1.11 (2026-12-22): the Problems quiz and built-in calculator (section above).
+  Built on a stale v1.5 checkout and merged onto v1.10 — **pull before starting work
+  in this folder**. Needs the new `Code.gs` pasted and deployed before the Problems
+  button appears. A Problems session earns Chore Bank coins exactly like a facts
+  round (`round(10 × accuracy)`); nobody decided that on purpose, it is just the
+  existing per-session rule.
+- Known, not fixed (from the v1.6 review): `SCRIPT_URL` is public in config.js, so
+  with `PARENT_PIN` empty anyone can read all sessions and edit settings. Not requested, do not add unless asked: adaptive/weighted problem
   selection, more Problems topics or difficulty levels, login, per-kid notification topics.

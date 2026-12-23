@@ -29,7 +29,7 @@
     --progress:#a78bfa; --progress-track:#1a2338;
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  html,body{margin:0;height:100%}
+  html,body{margin:0;height:100%;touch-action:manipulation}
   body{
     background:var(--bg); color:var(--ink);
     font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;
@@ -204,6 +204,7 @@
   .miss.long{flex-direction:column;align-items:flex-start;gap:4px}
   .miss.long .fact{font-size:16px;white-space:normal}
   .miss.long .said{text-align:left}
+  .miss .said b.had{color:var(--good)}
   .perfect{background:var(--card);border-radius:14px;padding:20px;text-align:center;font-size:18px}
   .status{border-radius:14px;padding:14px;font-size:15px;line-height:1.5;margin-top:18px}
   .status.sending{background:#1b2540;color:var(--muted)}
@@ -211,6 +212,9 @@
   .status.failed{background:#3a1c1c;color:#ffc9c9}
   /* The reason is for the parent, not the kid - small and out of the way. */
   .status .why{display:block;margin-top:9px;font-size:12px;opacity:.7;font-family:ui-monospace,Menlo,Consolas,monospace}
+  .status .coins{display:block;margin-top:10px;padding-top:10px;border-top:1px solid rgba(143,240,196,.25);color:#ffd866;font-size:18px;font-weight:700}
+  .status .coins small{display:block;font-size:13px;font-weight:400;color:#8ff0c4;opacity:.85}
+  .status .coins.none{font-size:14px;font-weight:400;color:#8ff0c4}
   .again{
     margin:14px 0 6px;width:100%;border:0;border-radius:18px;padding:18px;
     font-size:20px;font-weight:800;background:var(--pad);color:var(--ink);
@@ -218,6 +222,23 @@
   .retry{
     margin-top:10px;border:0;border-radius:12px;padding:10px 18px;
     font-size:14px;font-weight:700;background:#5a2b2b;color:#ffdada;
+  }
+
+  /* Short phones (320x568, the first-gen SE): at full size the bottom keypad
+     row - delete, 0 and the check - fell off the bottom of the screen. */
+  @media (max-height:620px){
+    .screen{padding-top:max(8px,env(safe-area-inset-top));padding-bottom:max(8px,env(safe-area-inset-bottom))}
+    .ring{width:58px;height:58px}
+    .ring svg{width:58px;height:58px}
+    .ring .num{font-size:21px}
+    .progress{margin-top:8px}
+    .stage{gap:4px}
+    .problem{font-size:clamp(42px,14vw,64px)}
+    .answer{font-size:38px;min-height:54px;padding-bottom:4px}
+    .verdict{height:24px;font-size:17px}
+    .pad{gap:8px}
+    .key{padding:10px 0;min-height:50px;font-size:26px}
+    .key.del{font-size:21px}
   }
 </style>
 </head>
@@ -358,7 +379,8 @@ var DEFAULTS = {
   MAX_ANSWER_DIGITS: 3,
   AVOID_IMMEDIATE_REPEAT: true,
   KEEP_SCREEN_AWAKE: true,
-  SEND_TIMEOUT_MS: 12000
+  SEND_TIMEOUT_MS: 12000,       // after this, say "still sending" rather than fail
+  SEND_GIVE_UP_MS: 60000        // only now is it actually a failure
 };
 
 var CONFIG = (function () {
@@ -373,11 +395,21 @@ var CONFIG = (function () {
   return out;
 })();
 
-// Shown small on the start screen. Bump it whenever index.html changes, so a
-// phone running stale cached code is obvious rather than mysterious.
-var APP_VERSION = 'v1.6';
+// Shown small on the start screen. THE version number: bump it on every
+// deploy (sw.js no longer needs a matching bump — see its header), so a phone
+// running stale code is obvious rather than mysterious.
+var APP_VERSION = 'v1.11';
+
+// Running inside another page — Chore Bank's Math Facts tab. There, the kid is
+// already logged in to Chore Bank as themselves, so the quiz stays on the kid in
+// the URL (no "Not you? Switch": that would let one brother earn coins as the
+// other) and tells Chore Bank when a score is sent so its coin balance updates.
+var EMBEDDED = (function () {
+  try { return window.self !== window.top; } catch (e) { return true; }
+})();
 
 var PENDING_KEY = 'mathfacts_pending_v1';
+var REJECTED_KEY = 'mathfacts_rejected_v1';   // scores the server refused for good
 var SETTINGS_KEY = 'mathfacts_settings_v1';
 var WHO_KEY = 'mathfacts_student_v1';
 var HISTORY_KEY = 'mathfacts_history_v1';
@@ -399,6 +431,8 @@ var S = null;                     // live session state
 var rafId = null;
 var wakeLock = null;
 var acceptingInput = false;
+var inSession = false;            // from Start until the score screen - wider than
+                                  // acceptingInput, which is off between problems
 
 function el(id) { return document.getElementById(id); }
 
@@ -504,13 +538,25 @@ function refreshSettings() {
     if (!data || !data.ok || !data.settings || !Object.keys(data.settings).length) return;
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(data.settings)); } catch (e) {}
 
-    // Never move the goalposts mid-session — only refresh while waiting.
-    if (S && acceptingInput) return;
+    // Never move the goalposts mid-session — not even in the pause between
+    // problems. The copy just saved is picked up when the round ends.
+    if (inSession) return;
     applySettings(data.settings);
 
     if (studentKey && STUDENTS[studentKey]) {
       me = STUDENTS[studentKey];
       paintStart();
+    } else if (studentKey) {
+      // This kid was removed on the dashboard. Do not leave them on a start
+      // screen whose scores the server will refuse.
+      studentKey = '';
+      me = null;
+      rememberStudent('');
+      paintPicker();
+      var keys = Object.keys(STUDENTS);
+      if (keys.length === 1) chooseStudent(keys[0]);
+      else { try { history.replaceState(null, '', location.pathname); } catch (e) {} show('screen-pick'); }
+      return;
     } else if (!studentKey) {
       // A kid added on the dashboard is not in config.js, so at page load
       // their ?student= link had nobody to match and fell back to the
@@ -556,11 +602,40 @@ function pushHistory(key, entry) {
   try { localStorage.setItem(HISTORY_KEY, JSON.stringify(all)); } catch (e) {}
 }
 
-/** Best by accuracy, so a change in problem count does not fake a record. */
+/**
+ * Seconds per problem for a history entry, or null. Only entries with `a`
+ * (answering time, v1.7+) count: older ones stored wall-clock time including
+ * the feedback pauses, so they would make any new round look faster.
+ */
+function pace(entry) {
+  return (entry && typeof entry.a === 'number' && entry.n) ? entry.a / entry.n : null;
+}
+
+/**
+ * True if x was meaningfully faster than y: 0.05s a problem, i.e. a second
+ * over a 20-problem round, so timer jitter cannot hand out records.
+ */
+function fasterThan(x, y) {
+  var px = pace(x), py = pace(y);
+  return px !== null && py !== null && px < py - 0.05;
+}
+
+/**
+ * Best by accuracy, so a change in problem count does not fake a record.
+ * A tie on accuracy goes to the faster round — otherwise a kid who gets
+ * 20/20 every time has no record left to chase.
+ */
 function bestOf(list) {
   var best = null;
   for (var i = 0; i < list.length; i++) {
-    if (!best || (list[i].s / list[i].n) > (best.s / best.n)) best = list[i];
+    var e = list[i];
+    if (!best) { best = e; continue; }
+    var r = e.s / e.n, rb = best.s / best.n;
+    // On a tie, a timed round also replaces an untimed (pre-v1.7) one —
+    // otherwise an old untimed record could never be beaten on speed.
+    if (r > rb || (r === rb && (fasterThan(e, best) || (pace(best) === null && pace(e) !== null)))) {
+      best = e;
+    }
   }
   return best;
 }
@@ -708,7 +783,7 @@ function paintStart() {
     ' &middot; ' + me.secondsPerProblem + ' seconds each';
   el('counter').textContent = '1 / ' + me.problemsPerSession;
   el('ringNum').textContent = String(me.secondsPerProblem);
-  el('switchBtn').hidden = (Object.keys(STUDENTS).length < 2);
+  el('switchBtn').hidden = EMBEDDED || (Object.keys(STUDENTS).length < 2);
 
   // Two quizzes only for a kid who has Problems topics switched on.
   var hasProbs = me.probTopics.length > 0;
@@ -736,6 +811,7 @@ function paintStart() {
     rec.innerHTML =
       'Last time <b>' + last.s + '/' + last.n + '</b>' +
       ' &middot; Best <b>' + best.s + '/' + best.n + '</b>' +
+      (best.s === best.n && pace(best) !== null ? ' in <b>' + mmss(best.a) + '</b>' : '') +
       (last.s < last.n ? '<br><span class="beat">Can you beat ' + last.s + '?</span>' : '');
   }
 }
@@ -1069,10 +1145,13 @@ function startSession(kind) {
     missed: [],
     typed: '',
     deadline: 0,
+    shownAt: 0,
+    answerMs: 0,                            // time spent answering, pauses excluded
     startedAt: Date.now()
   };
   el('screen-play').classList.toggle('probs', isProb);
   closeCalc();
+  inSession = true;
   requestWakeLock();
   show('screen-play');
   nextProblem();
@@ -1102,7 +1181,8 @@ function nextProblem() {
   el('verdict').textContent = '';
   el('verdict').className = 'verdict';
 
-  S.deadline = performance.now() + S.seconds * 1000;
+  S.shownAt = performance.now();
+  S.deadline = S.shownAt + S.seconds * 1000;
   acceptingInput = true;
   tick();
 }
@@ -1161,10 +1241,16 @@ function resolveAnswer(timedOut) {
   acceptingInput = false;
   stopTimer();
 
+  // Only the time this problem was on screen counts; the "Yes!" and the red
+  // correction pauses do not, or misses would make the speed look slower.
+  S.answerMs += Math.min(performance.now() - S.shownAt, S.seconds * 1000);
+
   var p = S.problems[S.index];
   var isProb = (S.kind === 'problems');
   var correct = isProb ? p.correct : p.a * p.b;
-  var given = timedOut ? '' : S.typed;
+  // Keep what was typed even on a timeout: "had 56 but never pressed the
+  // check" is a very different miss from a blank. It still counts as a miss.
+  var given = S.typed;
   var isRight = !timedOut &&
                 (isProb ? probIsRight(p, given) : Number(given) === correct);
   var shown = given.replace('-', '\u2212');
@@ -1188,12 +1274,17 @@ function resolveAnswer(timedOut) {
     S.missed.push(isProb
       ? { q: p.q, correct: p.correct, given: given, timeout: !!timedOut, topic: p.topic }
       : { a: p.a, b: p.b, given: given, timeout: !!timedOut });
-    el('answer').textContent = timedOut ? '—' : shown;
+    el('answer').textContent = (timedOut && given === '') ? '—' : shown;
     el('answer').className = 'answer no';
     el('verdict').textContent = CONFIG.SHOW_CORRECT_ON_MISS
       ? (isProb ? 'Answer: ' + String(correct).replace('-', '\u2212')
                 : (p.a + ' × ' + p.b + ' = ' + correct))
       : (timedOut ? 'Out of time' : 'Not quite');
+    if (timedOut && given !== '' && CONFIG.SHOW_CORRECT_ON_MISS) {
+      el('verdict').textContent = 'Out of time — ' +
+        (isProb ? 'answer: ' + String(correct).replace('-', '\u2212')
+                : p.a + ' × ' + p.b + ' = ' + correct);
+    }
     el('verdict').className = 'verdict no';
   }
 
@@ -1209,9 +1300,13 @@ function resolveAnswer(timedOut) {
 function finishSession() {
   stopTimer();
   releaseWakeLock();
+  inSession = false;
   playFinish();
 
-  var elapsed = (Date.now() - S.startedAt) / 1000;
+  // Answering time only. Wall-clock time also counted every feedback pause
+  // (0.45s per right answer, 1.7s per miss), which inflated seconds-per-problem
+  // and made it rise with every miss.
+  var elapsed = S.answerMs / 1000;
   var total = S.problems.length;
   var acc = total ? Math.round((100 * S.score) / total) : 0;
 
@@ -1222,20 +1317,42 @@ function finishSession() {
   var past = historyFor(hk);
   var prevBest = bestOf(past);
   var prevLast = past.length ? past[past.length - 1] : null;
-  pushHistory(hk, { t: Date.now(), s: S.score, n: total, e: Math.round(elapsed) });
+  var entry = { t: Date.now(), s: S.score, n: total, e: Math.round(elapsed),
+                a: Math.round(elapsed * 10) / 10 };     // a: answering time, for pace()
+  pushHistory(hk, entry);
 
+  var perfect = total > 0 && S.score === total;
   var cmp = el('compare');
   cmp.className = 'compare';
   if (prevBest && (S.score / total) > (prevBest.s / prevBest.n)) {
     cmp.className = 'compare best';
-    cmp.textContent = '🏆 New best! Beat ' + prevBest.s + '/' + prevBest.n;
+    cmp.textContent = perfect
+      ? '🏆 Perfect — a new best! Beat ' + prevBest.s + '/' + prevBest.n
+      : '🏆 New best! Beat ' + prevBest.s + '/' + prevBest.n;
+  } else if (prevBest && (S.score / total) === (prevBest.s / prevBest.n) && fasterThan(entry, prevBest)) {
+    // Same score as the best, but quicker: that is a record too.
+    cmp.className = 'compare best';
+    cmp.textContent = (perfect ? '🏆 Perfect again, and your fastest yet! ' : '🏆 Your fastest ' +
+      S.score + '/' + total + ' yet! ') + mmss(elapsed) + ', was ' + mmss(prevBest.a);
+  } else if (perfect && prevLast && prevLast.s === prevLast.n) {
+    cmp.className = 'compare up';
+    cmp.textContent = 'Perfect again! 🎉';
+  } else if (perfect) {
+    cmp.className = 'compare up';
+    cmp.textContent = prevLast ? 'Perfect round! 🎉' : 'Perfect first round! 🎉';
   } else if (prevLast) {
-    var diff = S.score - prevLast.s;
-    if (diff > 0) {
+    var lastTxt = '(' + prevLast.s + '/' + prevLast.n + ')';
+    // Same length round: compare scores. Different length (the dashboard
+    // changed the problem count): only percentages are comparable.
+    var sameLen = prevLast.n === total;
+    var diff = sameLen ? S.score - prevLast.s : (S.score / total) - (prevLast.s / prevLast.n);
+    if (Math.abs(diff) < 1e-9) {
+      cmp.textContent = 'Same as last time ' + lastTxt;
+    } else if (diff > 0) {
       cmp.className = 'compare up';
-      cmp.textContent = '+' + diff + ' better than last time (' + prevLast.s + '/' + prevLast.n + ')';
-    } else if (diff === 0) {
-      cmp.textContent = 'Same as last time (' + prevLast.s + '/' + prevLast.n + ')';
+      cmp.textContent = sameLen
+        ? '+' + diff + ' better than last time ' + lastTxt
+        : 'Better than last time ' + lastTxt;
     } else {
       cmp.textContent = 'Last time ' + prevLast.s + '/' + prevLast.n;
     }
@@ -1262,8 +1379,14 @@ function finishSession() {
     el('missedHeading').textContent = missWord + ' (' + S.missed.length + ')';
     for (var i = 0; i < S.missed.length; i++) {
       var m = S.missed[i];
-      var said = m.timeout ? 'ran out of time'
-               : (m.given === '' ? 'left blank' : 'you said <b>' + esc(m.given) + '</b>');
+      var hadIt = isProb ? probIsRight({ dp: 0, answer: Number(m.correct) }, m.given)
+                         : Number(m.given) === m.a * m.b;
+      var said = m.timeout
+        ? (m.given === '' ? 'ran out of time'
+           : (hadIt
+              ? 'had <b class="had">' + esc(m.given) + '</b> but did not press ✓'
+              : 'typed <b>' + esc(m.given) + '</b>, ran out of time'))
+        : (m.given === '' ? 'left blank' : 'you said <b>' + esc(m.given) + '</b>');
       var row = document.createElement('div');
       row.className = isProb ? 'miss long' : 'miss';
       row.innerHTML =
@@ -1305,13 +1428,33 @@ function setStatus(kind, html) {
   el('retryBtn').hidden = (kind !== 'failed');
 }
 
-function postJson(payload) {
+/**
+ * A refusal the server will repeat however often it is asked (unknown kid,
+ * malformed session). Newer scripts flag it; for an older deployment, match
+ * the validation messages it is known to send.
+ */
+function isPermanentRejection(data) {
+  if (!data || data.ok) return false;
+  if (data.permanent) return true;
+  return /^(unknown student|missing student|bad (total|score|elapsedSeconds)|payload must)/
+    .test(String(data.error || ''));
+}
+
+/**
+ * Resolves with the server's reply. Rejects with err.rejected (the server
+ * answered, but no) and err.permanent (and will never say yes), or a plain
+ * network/timeout error. onSlow fires once if no reply within SEND_TIMEOUT_MS;
+ * the request itself keeps going until SEND_GIVE_UP_MS.
+ */
+function postJson(payload, onSlow) {
   // text/plain keeps this a "simple" cross-origin request, so the browser
   // sends no OPTIONS preflight — an Apps Script web app cannot answer one.
   var controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-  var timer = controller
-    ? setTimeout(function () { controller.abort(); }, CONFIG.SEND_TIMEOUT_MS)
+  var giveUp = controller
+    ? setTimeout(function () { controller.abort(); }, CONFIG.SEND_GIVE_UP_MS)
     : null;
+  var slow = onSlow ? setTimeout(onSlow, CONFIG.SEND_TIMEOUT_MS) : null;
+  function clear() { if (giveUp) clearTimeout(giveUp); if (slow) clearTimeout(slow); }
 
   var opts = {
     method: 'POST',
@@ -1321,12 +1464,51 @@ function postJson(payload) {
   if (controller) opts.signal = controller.signal;
 
   return fetch(CONFIG.SCRIPT_URL, opts)
-    .then(function (res) { if (timer) clearTimeout(timer); return res.json(); })
+    .then(function (res) { return res.json(); })
     .then(function (data) {
-      if (!data || !data.ok) throw new Error((data && data.error) || 'rejected');
+      clear();
+      if (!data || !data.ok) {
+        var err = new Error((data && data.error) || 'rejected');
+        err.rejected = true;
+        err.permanent = isPermanentRejection(data);
+        throw err;
+      }
       return data;
-    })
-    .catch(function (err) { if (timer) clearTimeout(timer); throw err; });
+    }, function (err) {
+      clear();
+      if (err && err.name === 'AbortError') err = new Error('no reply after ' +
+        Math.round(CONFIG.SEND_GIVE_UP_MS / 1000) + 's');
+      throw err;
+    });
+}
+
+/**
+ * Chore Bank coins for this round, from the upload reply (v1.9). Nothing for a
+ * kid who isn't in Chore Bank, or if Chore Bank couldn't be reached (the
+ * script's timer sends the coins later).
+ */
+function coinsHtml(c) {
+  if (!c || typeof c !== 'object') return '';
+  var n = Number(c.coins) || 0;
+  if (n > 0) {
+    var streak = Number(c.streak) > 1 ? ' ⚡ ' + Number(c.streak) + '-day streak' : '';
+    return '<span class="coins">🪙 +' + n + ' coins!' + esc(streak) +
+      '<small>You have ' + (Number(c.balance) || 0).toLocaleString('en-US') + ' coins in Chore Bank</small></span>';
+  }
+  return c.message ? '<span class="coins none">🪙 ' + esc(c.message) + '</span>' : '';
+}
+
+var sending = {};                 // timestamp -> true while a POST is in flight
+var onScreen = '';                // timestamp of the score the status box is about
+
+/**
+ * Embedded in Chore Bank: say a score was stored, so it refreshes the coins
+ * shown around the quiz. Carries no data — Chore Bank reads the balance from
+ * its own server — so it is safe to post to any parent.
+ */
+function tellHost() {
+  if (!EMBEDDED) return;
+  try { window.parent.postMessage({ type: 'mathfacts:sent' }, '*'); } catch (e) {}
 }
 
 function deliver(payload, isRetry) {
@@ -1337,16 +1519,41 @@ function deliver(payload, isRetry) {
     return;
   }
 
+  onScreen = payload.timestamp;
   setStatus('sending', isRetry ? 'Trying again…' : 'Sending your score…');
+  sending[payload.timestamp] = true;
+  // A slow reply can land after the kid has finished another round; it must
+  // not overwrite that round's status.
+  function status(kind, html) { if (onScreen === payload.timestamp) setStatus(kind, html); }
 
-  postJson(payload).then(function () {
+  // The score is usually stored within a second; it is the notification after
+  // it that can hang for ~50s. So a slow reply is not a failure yet.
+  postJson(payload, function () {
+    status('sending', 'Still sending… this can take up to a minute. ' +
+      'You can start another round.');
+  }).then(function (data) {
+    delete sending[payload.timestamp];
     dropPending(payload.timestamp);
-    setStatus('sent', 'Score sent to your parent. ✅');
+    status('sent', 'Score sent to your parent. ✅' + coinsHtml(data && data.coins));
+    tellHost();
     flushPending();
   }).catch(function (err) {
-    queuePending(payload);
+    delete sending[payload.timestamp];
     var why = (err && err.message) ? String(err.message).slice(0, 80) : 'no reply';
-    setStatus('failed',
+
+    if (err && err.permanent) {
+      // Resending will never work, so do not queue it where it would block
+      // every later score. Keep a copy aside so it is not simply lost.
+      dropPending(payload.timestamp);
+      parkRejected(payload, why);
+      status('failed',
+        'Your score could not be saved.<br><b>Show this screen to a parent.</b>' +
+        '<span class="why">' + esc(payload.studentKey + ': ' + why) + '</span>');
+      return;
+    }
+
+    queuePending(payload);
+    status('failed',
       'Could not send your score right now.<br><b>Show this screen to a parent</b> ' +
       'before you close it. It will send itself next time you open the app on wifi.' +
       '<span class="why">' + esc(payload.studentKey + ': ' + why) + '</span>');
@@ -1382,16 +1589,52 @@ function dropPending(timestamp) {
   showPendingNote();
 }
 
+/** Out of the queue for good, but kept on the phone in case it matters. */
+function parkRejected(payload, why) {
+  try {
+    var raw = localStorage.getItem(REJECTED_KEY);
+    var arr = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(arr)) arr = [];
+    arr.push({ payload: payload, error: why, at: new Date().toISOString() });
+    localStorage.setItem(REJECTED_KEY, JSON.stringify(arr.slice(-30)));
+  } catch (e) {}
+}
+
+var flushing = false;
+
+/**
+ * Send every queued score, oldest first. A network failure stops the run
+ * (the rest would fail too). A refusal does NOT: a permanent one is set
+ * aside, any other is skipped for now — either way the scores behind it
+ * still go. It used to stop at the first failure of any kind, so one score
+ * the server would never accept blocked everything queued after it.
+ */
 function flushPending() {
-  if (!urlLooksSet()) { showPendingNote(); return; }
-  var arr = readPending();
+  if (!urlLooksSet() || flushing) { showPendingNote(); return; }
+  var arr = readPending().filter(function (p) { return !sending[p.timestamp]; });
   if (!arr.length) { showPendingNote(); return; }
 
-  var next = arr[0];
-  postJson(next).then(function () {
-    dropPending(next.timestamp);
-    flushPending();
-  }).catch(function () { showPendingNote(); });
+  flushing = true;
+  var i = 0;
+  (function next() {
+    if (i >= arr.length) { flushing = false; showPendingNote(); return; }
+    var item = arr[i++];
+    postJson(item).then(function () {
+      dropPending(item.timestamp);
+      next();
+    }).catch(function (err) {
+      if (err && err.permanent) {
+        dropPending(item.timestamp);
+        parkRejected(item, err.message);
+        next();
+      } else if (err && err.rejected) {
+        next();
+      } else {
+        flushing = false;
+        showPendingNote();
+      }
+    });
+  })();
 }
 
 function showPendingNote() {
@@ -1408,6 +1651,7 @@ function showPendingNote() {
 
 function requestWakeLock() {
   if (!CONFIG.KEEP_SCREEN_AWAKE || !navigator.wakeLock) return;
+  if (wakeLock && !wakeLock.released) return;
   navigator.wakeLock.request('screen')
     .then(function (l) { wakeLock = l; })
     .catch(function () {});
@@ -1431,17 +1675,21 @@ document.addEventListener('keydown', function (ev) {
   if (!acceptingInput) return;
   // With the calculator open, a keyboard types into it, not into the answer.
   if (!el('calc').hidden) {
-    var ck = (ev.key >= '0' && ev.key <= '9') || '.+-*/='.indexOf(ev.key) !== -1 ? ev.key
+    var ck = (ev.key.length === 1 && '0123456789.+-*/='.indexOf(ev.key) !== -1) ? ev.key
            : ev.key === 'Enter' ? '=' : ev.key === 'Backspace' ? 'del'
            : ev.key === 'Escape' ? 'back' : '';
-    if (ck) calcPress(ck);
+    if (ck) { ev.preventDefault(); calcPress(ck); }
     return;
   }
-  if (ev.key >= '0' && ev.key <= '9') press(ev.key);
-  else if (ev.key === '.') press('dot');
-  else if (ev.key === '-') press('neg');
-  else if (ev.key === 'Backspace') press('del');
-  else if (ev.key === 'Enter') press('go');
+  var k = (ev.key >= '0' && ev.key <= '9' && ev.key.length === 1) ? ev.key
+        : ev.key === '.' ? 'dot'
+        : ev.key === '-' ? 'neg'
+        : ev.key === 'Backspace' ? 'del'
+        : ev.key === 'Enter' ? 'go' : '';
+  if (!k) return;
+  // Otherwise Enter also "clicks" whichever keypad button has focus.
+  ev.preventDefault();
+  press(k);
 });
 
 el('calc').addEventListener('click', function (ev) {
@@ -1462,8 +1710,13 @@ el('retryBtn').addEventListener('click', function () {
 });
 
 document.addEventListener('visibilitychange', function () {
-  if (document.visibilityState === 'visible' && !acceptingInput) {
-    wakeAudio();          // iOS suspends the context while backgrounded
+  if (document.visibilityState !== 'visible') return;
+  wakeAudio();            // iOS suspends the context while backgrounded
+  if (inSession) {
+    // The browser drops the screen wake lock whenever the page is hidden and
+    // never gives it back on its own.
+    requestWakeLock();
+  } else {
     flushPending();
     refreshSettings();
   }
@@ -1493,7 +1746,10 @@ document.addEventListener('visibilitychange', function () {
   flushPending();
   refreshSettings();
 
-  if ('serviceWorker' in navigator) {
+  // Not inside Chore Bank: there the quiz is reloaded from the network each
+  // time the tab is opened, and a service worker in an embedded page only adds
+  // a second, separately cached copy of the app.
+  if ('serviceWorker' in navigator && !EMBEDDED) {
     navigator.serviceWorker.register('sw.js').catch(function () {});
   }
 })();

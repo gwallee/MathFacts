@@ -21,7 +21,7 @@
   *{box-sizing:border-box}
   html,body{margin:0}
   body{
-    background:var(--bg);color:var(--ink);
+    background:var(--bg);color:var(--ink);touch-action:manipulation;
     font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;
     padding:max(16px,env(safe-area-inset-top)) 14px 48px;
     max-width:640px;margin:0 auto;
@@ -40,6 +40,9 @@
     font-size:15px;font-weight:700;padding:10px 20px;
   }
   .tabs button.on{background:var(--accent);color:#04121f}
+  /* Removed from the roster, kept for their history. */
+  .tabs button.gone{background:transparent;border:1px dashed var(--line)}
+  .tabs button.gone.on{background:var(--card);color:var(--ink)}
 
   h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;
      color:var(--muted);margin:26px 0 10px;font-weight:800}
@@ -66,7 +69,8 @@
   .tile{background:var(--card);border-radius:16px;padding:14px}
   .tile b{display:block;font-size:26px;font-weight:800;line-height:1.15}
   .tile span{font-size:12px;color:var(--muted)}
-  .tile .delta{font-size:12px;font-weight:700}
+  .tile span{display:block}
+  .tile .delta{font-size:12px;font-weight:700;margin-top:3px}
   .up{color:var(--good)} .down{color:var(--bad)} .flat{color:var(--muted)}
 
   .panel{background:var(--card);border-radius:16px;padding:14px 12px 8px}
@@ -141,6 +145,12 @@
   .link b{color:var(--ink);font-weight:700}
   .link a{color:var(--accent);font-weight:600;text-decoration:none;word-break:break-all}
   .link a:hover{text-decoration:underline}
+  .remove{
+    margin-top:14px;width:100%;border:1px solid #5a2b2b;border-radius:14px;padding:12px;
+    font-size:15px;font-weight:700;background:transparent;color:#ffb3b3;
+  }
+  .remove:disabled{opacity:.55}
+  .removeNote{margin-top:6px;font-size:12px;color:var(--muted);line-height:1.5}
   .addkid{background:var(--card);border-radius:16px;padding:16px;border:1px dashed var(--line)}
   .addkid .intro{font-size:13px;color:var(--muted);line-height:1.55;margin-bottom:6px}
   .addkid .save{background:var(--good);color:#04211a}
@@ -229,6 +239,7 @@ var PIN_REQUIRED = false;
 var STALE_SCRIPT = false;  // the deployed Apps Script predates the Settings tab
 var SHEET_URL = '';        // handed over by the Apps Script, not stored in the repo
 var TOPIC_OK = true;       // false = the script still has the placeholder topic
+var NOTIFY = null;         // {timer, waiting, gaveUp, lastError}; null on an older script
 
 function el(id) { return document.getElementById(id); }
 function esc(s) {
@@ -247,9 +258,52 @@ function scriptSet() {
 
 /* ------------------------------ load ---------------------------- */
 
-function load() {
-  el('updated').textContent = 'Loading…';
+var DATA_KEY = 'mathfacts_dash_data_v1';   // last good reply, for offline viewing
+var SHOWING_SAVED = false;                 // what is on screen came from DATA_KEY
 
+function timeLabel(d) {
+  var sameDay = d.toDateString() === new Date().toDateString();
+  return (sameDay ? '' : d.toLocaleDateString([], { month: 'numeric', day: 'numeric' }) + ' ') +
+         d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
+function readSaved() {
+  try {
+    var o = JSON.parse(localStorage.getItem(DATA_KEY) || 'null');
+    return (o && o.data && o.data.ok) ? o : null;
+  } catch (e) { return null; }
+}
+
+function saveData(data) {
+  try { localStorage.setItem(DATA_KEY, JSON.stringify({ at: Date.now(), data: data })); }
+  catch (e) {}   // a full or blocked localStorage only costs the offline copy
+}
+
+function applyData(data) {
+  ALL = normalize(data.sessions || []);
+
+  // An Apps Script older than v1.1.0 has no Settings tab and returns no
+  // settings at all. Fall back to the config.js roster so every kid still
+  // gets a tab, and say why the editor is unavailable rather than just
+  // quietly dropping them.
+  STALE_SCRIPT = !data.settings;
+  SETTINGS = data.settings || {};
+  if (!Object.keys(SETTINGS).length) SETTINGS = fallbackStudents();
+  PIN_REQUIRED = !!data.pinRequired;
+  SHEET_URL = data.spreadsheetUrl ||
+              (window.MATH_CONFIG && window.MATH_CONFIG.SHEET_URL) || '';
+  // undefined on an older script; only false is a real "not configured"
+  TOPIC_OK = (data.topicConfigured === undefined) ? true : !!data.topicConfigured;
+  NOTIFY = data.notify || null;
+
+  var keys = studentKeys();
+  if (!ACTIVE || keys.indexOf(ACTIVE) === -1) ACTIVE = keys[0] || '';
+
+  renderTabs(keys);
+  render();
+}
+
+function load() {
   if (!scriptSet()) {
     el('content').innerHTML =
       '<div class="err"><b>No data source configured.</b><br>' +
@@ -260,6 +314,17 @@ function load() {
     return;
   }
 
+  // Show the last copy straight away, then replace it. Offline, or with the
+  // script failing, that copy is what stays up instead of an error page.
+  var saved = readSaved();
+  if (saved && !ALL.length) {
+    SHOWING_SAVED = true;
+    applyData(saved.data);
+  }
+  el('updated').textContent = saved
+    ? 'Updating… (showing ' + timeLabel(new Date(saved.at)) + ')'
+    : 'Loading…';
+
   var url = CONFIG.SCRIPT_URL + (CONFIG.SCRIPT_URL.indexOf('?') === -1 ? '?' : '&') +
             'limit=400&t=' + Date.now();
 
@@ -267,31 +332,19 @@ function load() {
     .then(function (r) { return r.json(); })
     .then(function (data) {
       if (!data || !data.ok) throw new Error((data && data.error) || 'bad response');
-
-      ALL = normalize(data.sessions || []);
-
-      // An Apps Script older than v1.1.0 has no Settings tab and returns no
-      // settings at all. Fall back to the config.js roster so every kid still
-      // gets a tab, and say why the editor is unavailable rather than just
-      // quietly dropping them.
-      STALE_SCRIPT = !data.settings;
-      SETTINGS = data.settings || {};
-      if (!Object.keys(SETTINGS).length) SETTINGS = fallbackStudents();
-      PIN_REQUIRED = !!data.pinRequired;
-      SHEET_URL = data.spreadsheetUrl ||
-                  (window.MATH_CONFIG && window.MATH_CONFIG.SHEET_URL) || '';
-      // undefined on an older script; only false is a real "not configured"
-      TOPIC_OK = (data.topicConfigured === undefined) ? true : !!data.topicConfigured;
-
-      var keys = studentKeys();
-      if (!ACTIVE || keys.indexOf(ACTIVE) === -1) ACTIVE = keys[0] || '';
-
-      renderTabs(keys);
-      render();
-      el('updated').textContent =
-        'Updated ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      saveData(data);
+      SHOWING_SAVED = false;
+      applyData(data);
+      el('updated').textContent = 'Updated ' + timeLabel(new Date());
     })
     .catch(function (err) {
+      if (saved) {
+        if (!SHOWING_SAVED) { SHOWING_SAVED = true; applyData(saved.data); }
+        el('updated').innerHTML = '<span style="color:var(--warn)">Could not refresh (' +
+          esc(err.message) + '). Showing saved data from ' +
+          esc(timeLabel(new Date(saved.at))) + '.</span>';
+        return;
+      }
       el('content').innerHTML =
         '<div class="err"><b>Could not load the results.</b><br>' + esc(err.message) +
         '<br><br>Check that the Apps Script web app is deployed with access set to ' +
@@ -447,8 +500,12 @@ function problemsSection(key) {
                ', ' + x.when.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     var misses = x.missed.length ? '' : 'no misses';
     x.missed.forEach(function (m) {
-      var said = m.timeout ? 'ran out of time'
-               : (m.given === '' || m.given === undefined ? 'left blank' : 'said ' + m.given);
+      var blank = (m.given === '' || m.given === undefined || m.given === null);
+      var said = m.timeout
+        ? (blank ? 'ran out of time'
+           : (Number(m.given) === Number(m.correct) ? 'had ' + m.given + ', did not press check'
+                                                    : 'typed ' + m.given + ', ran out of time'))
+        : (blank ? 'left blank' : 'said ' + m.given);
       misses += '<span class="pm">' + esc(m.q) + ' = ' + esc(m.correct) +
                 ' <em>(' + esc(said) + ')</em></span>';
     });
@@ -469,7 +526,7 @@ function renderTabs(keys) {
   keys.forEach(function (k) {
     var b = document.createElement('button');
     b.textContent = displayName(k);
-    if (k === ACTIVE) b.className = 'on';
+    b.className = (k === ACTIVE ? 'on' : '') + (SETTINGS[k] ? '' : ' gone');
     b.addEventListener('click', function () {
       ACTIVE = k;
       renderTabs(keys);
@@ -498,10 +555,22 @@ function troubleFacts(sessions) {
     var seenThisSession = {};
     s.missed.forEach(function (m) {
       var key = factKey(m.a, m.b);
-      if (!map[key]) map[key] = { key: key, sessions: 0, misses: 0, answers: {}, timeouts: 0 };
-      map[key].misses++;
-      if (m.timeout) map[key].timeouts++;
-      else if (m.given) map[key].answers[m.given] = (map[key].answers[m.given] || 0) + 1;
+      if (!map[key]) {
+        map[key] = { key: key, sessions: 0, misses: 0, answers: {}, timeouts: 0,
+                     hadIt: 0, typedLate: {} };
+      }
+      var f = map[key];
+      f.misses++;
+      if (m.timeout) {
+        f.timeouts++;
+        // Since v1.6 a timeout keeps whatever was typed. Older rows have ''.
+        if (m.given !== '' && m.given !== undefined && m.given !== null) {
+          if (Number(m.given) === Number(m.a) * Number(m.b)) f.hadIt++;
+          else f.typedLate[m.given] = (f.typedLate[m.given] || 0) + 1;
+        }
+      } else if (m.given) {
+        f.answers[m.given] = (f.answers[m.given] || 0) + 1;
+      }
       if (!seenThisSession[key]) { map[key].sessions++; seenThisSession[key] = true; }
     });
   });
@@ -564,6 +633,7 @@ function lineChart(values, labels, opts) {
   var pad = (max - min) * 0.12;
   min = (opts.min !== undefined) ? opts.min : min - pad;
   max = (opts.max !== undefined) ? opts.max : max + pad;
+  if (opts.floor !== undefined) min = Math.max(opts.floor, min);   // no "-0.0s"
 
   var x = function (i) { return PL + (i * (W - PL - PR)) / (values.length - 1); };
   var y = function (v) { return PT + (1 - (v - min) / (max - min)) * (H - PT - PB); };
@@ -636,8 +706,16 @@ function barChart(items) {
 function settingsCard(key) {
   var s = SETTINGS[key];
   if (!s) {
-    return '<div class="empty">' + esc(displayName(key)) +
-           ' has sessions but no settings row in the Sheet yet.</div>';
+    if (STALE_SCRIPT) {
+      return '<div class="empty">' + esc(displayName(key)) +
+             ' has sessions but no settings row in the Sheet yet.</div>';
+    }
+    return '<div class="settings"><div class="removeNote" style="margin-top:0">' +
+           esc(displayName(key)) + ' is not on the quiz roster (removed, or never ' +
+           'added). Their past sessions are kept and shown above.</div>' +
+           (PIN_REQUIRED ? field_('setPin', 'Parent PIN', '', storedPin(), 'text') : '') +
+           '<button class="save" id="restoreBtn">Add ' + esc(displayName(key)) +
+           ' back</button><div class="saveMsg" id="saveMsg"></div></div>';
   }
 
   var quizUrl = location.origin + location.pathname.replace(/dashboard\.html$/, '') +
@@ -670,11 +748,7 @@ function settingsCard(key) {
   html += field_('setMax', 'Largest number', '', s.maxFactor, 'number', 1, 20);
   html += field_('setProblems', 'Problems per session', '', s.problemsPerSession, 'number', 5, 100);
 
-  var opts = '<option value=""' + (s.focus === '' ? ' selected' : '') + '>Mix</option>';
-  for (var v = s.minFactor; v <= s.maxFactor; v++) {
-    opts += '<option value="' + v + '"' + (Number(s.focus) === v ? ' selected' : '') +
-            '>the ' + v + 's</option>';
-  }
+  var opts = focusOptions(s.minFactor, s.maxFactor, s.focus);
   html += '<div class="field"><label for="setFocus">Practice<small>Mix is every fact ' +
           'in the range. A single table is easier — good for learning a new one, ' +
           'not for measuring.</small></label>' +
@@ -707,7 +781,7 @@ function settingsCard(key) {
 
   if (PIN_REQUIRED) {
     html += field_('setPin', 'Parent PIN', 'required to save changes',
-                   localStorage.getItem(PIN_KEY) || '', 'text');
+                   storedPin(), 'text');
   }
 
   html += '<button class="save" id="saveBtn">Save ' + esc(s.name) + '&rsquo;s settings</button>';
@@ -715,8 +789,117 @@ function settingsCard(key) {
   html += '<div class="link"><b>' + esc(s.name) + '&rsquo;s quiz link</b><br>' +
           '<a href="' + esc(quizUrl) + '" target="_blank" rel="noopener">' +
           esc(quizUrl) + '</a></div>';
+
+  // The server refuses to remove the last kid, so do not offer it.
+  if (Object.keys(SETTINGS).length > 1) {
+    html += '<button class="remove" id="removeBtn">Remove ' + esc(s.name) + '</button>' +
+            '<div class="removeNote">Takes them off the quiz. Their past sessions stay ' +
+            'here and in the Sheet, and you can add them back.</div>' +
+            '<div class="saveMsg" id="removeMsg"></div>';
+  }
   html += '</div>';
   return html;
+}
+
+/** Keep the offline copy's roster in step with a save made since it was taken. */
+function rememberSettings(settings) {
+  var o = readSaved();
+  if (!o) return;
+  o.data.settings = settings;
+  try { localStorage.setItem(DATA_KEY, JSON.stringify(o)); } catch (e) {}
+}
+
+/** Practice options for a range, keeping the current choice if it still fits. */
+function focusOptions(minF, maxF, current) {
+  var cur = (current === '' || current === undefined || current === null) ? '' : Number(current);
+  var opts = '<option value=""' + (cur === '' ? ' selected' : '') + '>Mix</option>';
+  for (var v = minF; v <= maxF; v++) {
+    opts += '<option value="' + v + '"' + (cur === v ? ' selected' : '') + '>the ' + v + 's</option>';
+  }
+  return opts;
+}
+
+function storedPin() {
+  try { return localStorage.getItem(PIN_KEY) || ''; } catch (e) { return ''; }
+}
+
+/** POST a settings-type payload; resolves with the reply, rejects on ok:false. */
+function postSettings(payload) {
+  return fetch(CONFIG.SCRIPT_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(payload)
+  })
+    .then(function (r) { return r.json(); })
+    .then(function (data) {
+      if (!data || !data.ok) throw new Error((data && data.error) || 'rejected');
+      return data;
+    });
+}
+
+function pinFor(payload) {
+  if (!PIN_REQUIRED || !el('setPin')) return;
+  payload.pin = el('setPin').value.trim();
+  try { localStorage.setItem(PIN_KEY, payload.pin); } catch (e) {}
+}
+
+function wireRemove(key) {
+  var btn = el('removeBtn');
+  if (btn) {
+    btn.addEventListener('click', function () {
+      var name = displayName(key);
+      if (!confirm('Remove ' + name + ' from the quiz?\n\nTheir past sessions are kept. ' +
+                   'A phone set up for ' + name + ' will show the "who\'s practicing?" ' +
+                   'picker next time it opens.')) return;
+      var msg = el('removeMsg');
+      var payload = { type: 'settings', remove: [key] };
+      pinFor(payload);
+      btn.disabled = true;
+      msg.className = 'saveMsg';
+      msg.textContent = 'Removing…';
+      postSettings(payload).then(function (data) {
+        SETTINGS = data.settings || SETTINGS;
+        delete SETTINGS[key];
+        rememberSettings(SETTINGS);
+        var keys = studentKeys();
+        // Stay on their tab only if there is history to look at.
+        if (!sessionsFor(key).length) ACTIVE = keys[0] || '';
+        renderTabs(keys);
+        render();
+      }).catch(function (err) {
+        btn.disabled = false;
+        msg.className = 'saveMsg bad';
+        msg.textContent = 'Could not remove: ' + err.message +
+          (/missing students/.test(err.message)
+            ? ' — the deployed Apps Script is older than this page; paste the current ' +
+              'Code.gs and deploy a new version.'
+            : '');
+      });
+    });
+  }
+
+  var restore = el('restoreBtn');
+  if (restore) {
+    restore.addEventListener('click', function () {
+      var msg = el('saveMsg');
+      var payload = { type: 'settings', students: {} };
+      payload.students[key] = { name: displayName(key) };
+      pinFor(payload);
+      restore.disabled = true;
+      msg.className = 'saveMsg';
+      msg.textContent = 'Adding…';
+      postSettings(payload).then(function (data) {
+        SETTINGS = data.settings || SETTINGS;
+        rememberSettings(SETTINGS);
+        renderTabs(studentKeys());
+        render();
+      }).catch(function (err) {
+        restore.disabled = false;
+        msg.className = 'saveMsg bad';
+        msg.textContent = 'Could not add them back: ' + err.message;
+      });
+    });
+  }
 }
 
 /**
@@ -738,7 +921,7 @@ function addKidCard() {
   html += field_('newProblems', 'Problems per session', '', 20, 'number', 5, 100);
 
   if (PIN_REQUIRED) {
-    html += field_('newPin', 'Parent PIN', '', localStorage.getItem(PIN_KEY) || '', 'text');
+    html += field_('newPin', 'Parent PIN', '', storedPin(), 'text');
   }
 
   html += '<button class="save" id="addBtn">Add</button>' +
@@ -816,6 +999,7 @@ function wireAddKid() {
         btn.disabled = false;
         if (!data || !data.ok) throw new Error((data && data.error) || 'rejected');
         SETTINGS = data.settings || SETTINGS;
+        rememberSettings(SETTINGS);
         ACTIVE = key;
         renderTabs(studentKeys());
         render();
@@ -840,6 +1024,17 @@ function field_(id, label, hint, value, type, min, max) {
 function wireSettings(key) {
   var btn = el('saveBtn');
   if (!btn) return;
+
+  // The Practice list offers one table per number in the range, so it has to
+  // follow the range as it is edited, not only after a save.
+  function syncFocus() {
+    var lo = Math.round(Number(el('setMin').value)), hi = Math.round(Number(el('setMax').value));
+    if (!isFinite(lo) || !isFinite(hi) || lo < 1 || hi > 20 || lo > hi) return;
+    var sel = el('setFocus');
+    sel.innerHTML = focusOptions(lo, hi, sel.value);
+  }
+  el('setMin').addEventListener('input', syncFocus);
+  el('setMax').addEventListener('input', syncFocus);
 
   btn.addEventListener('click', function () {
     var msg = el('saveMsg');
@@ -890,14 +1085,17 @@ function wireSettings(key) {
         btn.disabled = false;
         if (!data || !data.ok) throw new Error((data && data.error) || 'rejected');
         SETTINGS = data.settings || SETTINGS;
-        msg.className = 'saveMsg ok';
-        msg.textContent = 'Saved. It applies on ' + displayName(key) +
-                          '’s next round — the app picks it up next time it opens.';
+        rememberSettings(SETTINGS);
+        // Rebuild everything: the Practice list, the timer note under the speed
+        // chart and the tab names all depend on what was just saved.
         renderTabs(studentKeys());
-        // The Problems section appears or disappears with the topics, so
-        // redraw it in place instead of waiting for a refresh.
-        var slot = el('problemsSlot');
-        if (slot) { slot.innerHTML = problemsSection(key); wireSections(); }
+        render();
+        var after = el('saveMsg');
+        if (after) {
+          after.className = 'saveMsg ok';
+          after.textContent = 'Saved. It applies on ' + displayName(key) +
+                              '’s next round — the app picks it up next time it opens.';
+        }
       })
       .catch(function (err) {
         btn.disabled = false;
@@ -935,6 +1133,25 @@ function render() {
             'version</b>.</div>';
   }
 
+  if (NOTIFY && NOTIFY.gaveUp) {
+    html += '<div class="err" style="margin-bottom:16px">' +
+            '<b>' + NOTIFY.gaveUp + ' recent result' + (NOTIFY.gaveUp > 1 ? 's were' : ' was') +
+            ' never sent to your phone.</b> The scores are stored and shown here; only the ' +
+            'notification failed. Last error: <code>' + esc(NOTIFY.lastError.slice(0, 160)) +
+            '</code><br>Run <code>testConnectivity</code> in the Apps Script editor to see why.' +
+            '</div>';
+  } else if (NOTIFY && NOTIFY.timer && NOTIFY.waiting > 2) {
+    html += '<div class="empty" style="margin-bottom:16px;text-align:left">' +
+            NOTIFY.waiting + ' notifications are waiting to go out' +
+            (NOTIFY.lastError ? ' (<code>' + esc(NOTIFY.lastError.slice(0, 120)) + '</code>)' : '') +
+            '. They retry automatically every few minutes.</div>';
+  } else if (NOTIFY && !NOTIFY.timer) {
+    html += '<div class="empty" style="margin-bottom:16px;text-align:left">' +
+            '<b>Notification timer not installed.</b> Results are still sent, but during the ' +
+            'upload, so a slow ntfy keeps the kids waiting. Fix: Apps Script editor &rarr; pick ' +
+            '<code>installNotifyTrigger</code> &rarr; Run, once.</div>';
+  }
+
   if (!sessions.length) {
     html += '<div class="empty">No Math Facts sessions logged for ' + esc(displayName(key)) +
             ' yet.<br><br>Once a round is finished on the quiz app, it shows up here.</div>';
@@ -944,6 +1161,7 @@ function render() {
     html += sheetLink();
     el('content').innerHTML = html;
     wireSettings(key);
+    wireRemove(key);
     wireAddKid();
     wireSections();
     return;
@@ -1011,7 +1229,7 @@ function render() {
   html += section('speed', 'Seconds per problem',
     '<div class="panel">' +
     lineChart(trend.map(function (s) { return s.perProblem; }), tLabels, {
-      color: '#f7b955',
+      color: '#f7b955', floor: 0,
       fmt: function (v) { return v.toFixed(1) + 's'; }
     }) +
     '<div class="cap">Lower is faster.' +
@@ -1042,7 +1260,15 @@ function render() {
       if (wrongs.length) {
         bits.push('said ' + wrongs.map(function (w) { return '<em>' + esc(w) + '</em>'; }).join(', '));
       }
-      if (f.timeouts) bits.push('ran out of time ' + f.timeouts + '×');
+      if (f.timeouts) {
+        var late = [];
+        if (f.hadIt) late.push('had it right but did not press ✓ ' + f.hadIt + '×');
+        var typed = Object.keys(f.typedLate);
+        if (typed.length) {
+          late.push('typed ' + typed.map(function (w) { return '<em>' + esc(w) + '</em>'; }).join(', '));
+        }
+        bits.push('ran out of time ' + f.timeouts + '×' + (late.length ? ' (' + late.join('; ') + ')' : ''));
+      }
 
       var hot = f.sessions >= Math.max(3, Math.ceil(tf.windowSize * 0.4));
       html2 += '<div class="trow">' +
@@ -1096,12 +1322,19 @@ function render() {
 
   el('content').innerHTML = html;
   wireSettings(key);
+  wireRemove(key);
   wireAddKid();
   wireSections();
 }
 
 el('refreshBtn').addEventListener('click', load);
 load();
+
+// The quiz registers this too; registering here as well means the dashboard
+// works offline on a phone that has never opened the quiz.
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(function () {});
+}
 </script>
 </body>
 </html>

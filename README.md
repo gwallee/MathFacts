@@ -1,10 +1,13 @@
 # Math Facts
 
-Timed multiplication practice for Caleb and Ellie, plus a parent dashboard.
+Timed multiplication practice for Caleb, Ellie and Daniel, plus a parent dashboard.
 
 - **Caleb's quiz:** https://gwallee.github.io/MathFacts/?student=caleb
 - **Ellie's quiz:** https://gwallee.github.io/MathFacts/?student=ellie
+- **Daniel's quiz:** https://gwallee.github.io/MathFacts/?student=daniel
 - **Dashboard (your phone):** https://gwallee.github.io/MathFacts/dashboard.html
+
+Kids are added and removed on the dashboard; each one's link is shown there.
 
 Each kid gets their own link with their own range and timer. Opening the plain
 address instead shows a "who's practicing?" picker.
@@ -15,8 +18,8 @@ Google Apps Script web app, which also pushes a notification to your phone via
 
 ```
 kid's phone  --POST-->  Apps Script  --append-->  Google Sheet
-                            |
-                            +--push-->  ntfy.sh  -->  your phone
+                                                       |
+             timer, every minute: Apps Script  --push-->  ntfy.sh  -->  your phone
 
 your phone   --GET--->  Apps Script  --read---->  Google Sheet  -->  dashboard
              --POST-->  Apps Script  --write--->  practice settings
@@ -64,17 +67,28 @@ which is private to your Google account.
    will warn that the app is unverified — click **Advanced → Go to (project name)**,
    then **Allow**. This is your own script; the warning is expected.
    (Your phone will not buzz yet — set up ntfy in step 3, then run it again.)
-6. Deploy: **Deploy → New deployment → gear icon → Web app**.
+6. Start the notification timer: in the function dropdown pick
+   **`installNotifyTrigger`**, click **Run**, and approve the new permission it asks
+   for. This sends notifications from a once-a-minute timer instead of during the
+   upload, so a slow ntfy never keeps a kid waiting. Run it once; it is safe to run
+   again.
+7. Deploy: **Deploy → New deployment → gear icon → Web app**.
    - Description: anything
    - **Execute as: Me**
    - **Who has access: Anyone**  ← required, or the phones cannot reach it
    - Click **Deploy**, then copy the **Web app URL**. It ends in `/exec`.
-7. Sanity check: paste that URL into a browser with `?ping=1` on the end. You should
+8. Sanity check: paste that URL into a browser with `?ping=1` on the end. You should
    see `{"ok":true,"pong":true,...}`.
 
 > **Whenever you edit the Apps Script later**, you must deploy a *new version* or the
 > phones keep running the old code: **Deploy → Manage deployments → pencil icon →
 > Version: New version → Deploy**. The URL stays the same.
+>
+> **Updating to a new `Code.gs`, in this order:** paste it → re-enter your
+> `NTFY_TOPIC` (and `NTFY_TOKEN` / `NOTIFY_VIA` / `NOTIFY_EMAIL` / `PARENT_PIN` if you
+> set them) → Save → run **`installNotifyTrigger`** and approve any permission prompt
+> → *then* deploy the new version. A version that needs a permission you have not
+> approved yet can fail every upload until you do, so approve first, deploy second.
 
 ### 3. Subscribe to the topic on your phone
 
@@ -181,11 +195,48 @@ They appear on their phone the next time the app opens, and the dashboard shows 
 Two optional extras, neither of which blocks anything:
 
 - **A home-screen icon labelled with their name.** Copy `ellie.webmanifest` to
-  `<key>.webmanifest`, change the name, short name and `start_url` to match, add the
-  filename to `PRECACHE` in `sw.js` and bump `CACHE`. Without it their icon still
+  `<key>.webmanifest`, change the name, short name and `start_url` to match, and add the
+  filename to `PRECACHE` in `sw.js`. Without it their icon still
   opens as them — the app remembers who it is — the label is just generic.
 - **Working before the phone has ever been online.** Add them to `STUDENTS` in
   `config.js` too. Only matters for a brand-new phone with no signal.
+
+### Removing a kid
+
+On their tab, open their settings and tap **Remove**. They disappear from the quiz
+picker, and a phone set up for them shows the "who's practicing?" picker next time it
+opens. Their past sessions stay — in the Sheet and on the dashboard, where their tab is
+kept (outlined) with an **Add back** button. You cannot remove the last kid.
+
+Deleting a kid's row in the Sheet's `Settings` tab works too and now sticks; the script
+no longer puts the original kids back.
+
+### Chore Bank coins
+
+Each finished session also earns coins in Chore Bank, the family chore app, which keeps
+the balances and applies the daily cap and bonuses. A session is worth 10 × accuracy (18/20
+→ 9); Chore Bank then pays the first session of the day in full, the second at half and
+later ones at most 2, and adds the daily and streak bonuses. Only Caleb and Daniel are in
+Chore Bank; Ellie's sessions are marked "not sent" and nothing else changes for her.
+
+The score screen shows what the round earned ("🪙 +16 coins! ⚡ 3-day streak — you have 51
+coins in Chore Bank"), or why it earned nothing (too short, daily cap reached). The kid also
+gets a Chore Bank notification, and tapping their coin line in Chore Bank explains the rules.
+
+To turn it on (once):
+
+1. In the Apps Script editor: **Project Settings** (gear) → **Script properties** →
+   **Add script property**: `CHOREBANK_TOKEN` = the `MATHFACTS_TOKEN=` value from
+   `secrets.local.txt` in the Chore Bank folder on the PC. (A Script property, not CONFIG,
+   so pasting a fresh `Code.gs` doesn't wipe it.)
+2. Paste the new `Code.gs`, re-enter your ntfy topic, **Deploy → Manage deployments → New
+   version**.
+3. Run `testChoreBank` from the editor: the log should show HTTP 200 for Caleb and Daniel.
+
+The Sheet's `Coins` column records each session: `+16 coins: …` when paid, `not sent: …`
+when Chore Bank refused it (never retried), `retry N` / `gave up` if Chore Bank couldn't
+be reached, `skipped: older than a day`. Sessions from before coins say `n/a`.
+`testAppendRow` rows earn nothing.
 
 ### Locking the settings editor (optional)
 
@@ -202,14 +253,19 @@ real lock.
 **Quiz.** Random multiplication problems within that kid's range. Each problem gets a
 countdown ring; running out counts as a miss exactly like a wrong answer. Selection is
 purely random — a missed fact is *not* re-asked, only logged. The end screen shows the
-score, total time, and every fact missed along with the answer that was typed.
+score, total time, and every fact missed along with the answer that was typed —
+including on a timeout ("had 56 but did not press ✓"). Times count only the seconds
+spent answering, not the pause after each answer. A perfect round, or a best score
+beaten on speed, gets its own message.
 
 **Offline.** The app is cached on the phone, so it opens and runs with no signal, using
 the last settings it synced. If a score cannot be uploaded, the screen says so in plain
 words and asks them to show a parent, and the session is kept on the phone and sent
-automatically the next time the app opens with a connection. Nothing is lost.
+automatically the next time the app opens with a connection. Nothing is lost. The
+dashboard also works offline, showing the last data it loaded.
 
-**Notification.** One push per finished session, naming the kid:
+**Notification.** One push per finished session, naming the kid, sent by the timer
+within about a minute:
 
 ```
 Math facts - Ellie 18/20
@@ -218,6 +274,12 @@ Missed: 6x6=36 (said 37), 7x7=49 (ran out of time)
 ```
 
 Below 80% it is sent at higher priority so it breaks through.
+
+The Sheet's `Notified` column records each one: a time when sent, `retry N: …` while
+ntfy is failing (it tries again on later runs, five times in all), or `gave up: …`.
+With `NOTIFY_EMAIL` set, a failed push falls back to email and counts as sent. The
+dashboard shows a red banner if a result was never delivered, and a note if the timer
+is not installed (results then go out during the upload, as before).
 
 **Dashboard.** One tab per kid. Sessions per week, accuracy trend, seconds-per-problem
 trend, the recent session list, and a **trouble facts** ranking: facts missed in at
@@ -229,11 +291,11 @@ answers that were given, which is usually the interesting part.
 
 ## Notes for future changes
 
-- `sw.js` has `const CACHE = 'mathfacts-vN'`. **Bump N on every deploy that changes a
-  cached file** — that is the only cache-busting mechanism. Phones then pick the change
-  up on the *second* open (first open downloads, second runs it). `config.js` is
-  deliberately network-first, and practice settings come from the Sheet, so neither of
-  those has the two-open lag.
+- **On a deploy, bump `APP_VERSION` in `index.html`** — it shows small on the start
+  screen, so you can see a phone is running the new code. That is the only version
+  number. Pages and `config.js` are network-first, so phones get a deploy on the next
+  open. `CACHE` in `sw.js` is not a release number: change it only when `sw.js`'s own
+  caching changes.
 - The Apps Script web app is deployed as "Anyone", so anyone who learns the `/exec` URL
   could post junk sessions or change the practice settings. Sessions are only accepted
   for a known student and every field is range-checked; `PARENT_PIN` closes the
