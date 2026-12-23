@@ -194,6 +194,7 @@
   #screen-play.probs .key.x.calcbtn{background:#3b2f6b;color:#e3daff;font-size:17px}
 
   .calc{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding-top:6px}
+  .calc .fnrow{grid-column:1 / -1;display:grid;grid-template-columns:repeat(5,1fr);gap:inherit}
   .calc .screenrow{grid-column:1 / -1;display:flex;gap:8px;align-items:stretch}
   .calc .disp{
     flex:1;min-width:0;background:#0d1424;border:1px solid #28345a;border-radius:14px;
@@ -374,10 +375,13 @@
       <div class="disp"><small id="calcOp"></small><span id="calcDisp">0</span></div>
       <button class="back" data-c="back">Answer &#9166;</button>
     </div>
-    <button class="ck clr" data-c="C">C</button>
-    <button class="ck clr" data-c="del" aria-label="delete">&#9003;</button>
-    <button class="ck fn" data-c="sqrt" aria-label="square root">&radic;</button>
-    <button class="ck fn" data-c="sq" aria-label="squared">x&sup2;</button>
+    <div class="fnrow">
+      <button class="ck clr" data-c="C">C</button>
+      <button class="ck clr" data-c="del" aria-label="delete">&#9003;</button>
+      <button class="ck fn" data-c="neg" aria-label="plus or minus">&plusmn;</button>
+      <button class="ck fn" data-c="sqrt" aria-label="square root">&radic;</button>
+      <button class="ck fn" data-c="sq" aria-label="squared">x&sup2;</button>
+    </div>
     <button class="ck" data-c="7">7</button>
     <button class="ck" data-c="8">8</button>
     <button class="ck" data-c="9">9</button>
@@ -474,7 +478,7 @@ var CONFIG = (function () {
 // Shown small on the start screen. THE version number: bump it on every
 // deploy (sw.js no longer needs a matching bump — see its header), so a phone
 // running stale code is obvious rather than mysterious.
-var APP_VERSION = 'v1.14';
+var APP_VERSION = 'v1.15';
 
 // Running inside another page — Chore Bank's Math Facts tab. There, the kid is
 // already logged in to Chore Bank as themselves, so the quiz stays on the kid in
@@ -1415,7 +1419,7 @@ function calcShow(n) {
  */
 function showCalcResult() {
   if (!acceptingInput || !S || S.kind !== 'problems') return;
-  if (CALC.err || CALC.entry === '0') return;        // nothing worked out yet
+  if (CALC.err || CALC.entry === '0' || CALC.entry === '-0') return;       // nothing worked out yet
   var v = el('verdict');
   v.className = 'verdict calcnote';
   v.innerHTML = 'Calculator: <b>' + esc(CALC.entry.replace('-', '\u2212')) + '</b>';
@@ -1426,17 +1430,24 @@ function calcPress(k) {
   if (k === 'C') { calcReset(); paintCalc(); return; }
   if (CALC.err) calcReset();
 
-  if (/^[0-9.]$/.test(k)) {
+  if (k === 'neg') {
+    // Right after an operator it starts a negative second number (5 x -3);
+    // otherwise it flips the sign of what is showing.
+    if ((CALC.op && !CALC.has) || CALC.entry === '0') { CALC.entry = '-0'; CALC.fresh = false; }
+    else if (CALC.entry.charAt(0) === '-') CALC.entry = CALC.entry.slice(1);
+    else CALC.entry = '-' + CALC.entry;
+  } else if (/^[0-9.]$/.test(k)) {
     if (CALC.fresh) { CALC.entry = (k === '.') ? '0.' : k; CALC.fresh = false; }
     else if (k === '.') { if (CALC.entry.indexOf('.') === -1) CALC.entry += '.'; }
-    else if (CALC.entry.replace('.', '').length < 10) {
-      CALC.entry = (CALC.entry === '0') ? k : CALC.entry + k;
+    else if (CALC.entry.replace(/[-.]/g, '').length < 10) {
+      CALC.entry = (CALC.entry === '0') ? k
+                 : (CALC.entry === '-0') ? '-' + k : CALC.entry + k;
     }
     CALC.has = true;
   } else if (k === 'del') {
     if (!CALC.fresh) {
       CALC.entry = CALC.entry.slice(0, -1);
-      if (CALC.entry === '') CALC.entry = '0';
+      if (CALC.entry === '' || CALC.entry === '-') CALC.entry = '0';
     }
   } else if (k === 'sqrt' || k === 'sq') {
     var v = Number(CALC.entry);

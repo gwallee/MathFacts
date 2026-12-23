@@ -203,7 +203,8 @@ card per subject, **Algebra** and **Geometry** (see "The start screen" below).
   deployed before the script is updated.
 - The calculator is on the quiz screen on purpose — switching apps backgrounds the
   quiz and loses the problem. It is immediate-execution (no precedence), with x² and
-  √. No "copy to answer" button on purpose: rounding and typing it in is part of the
+  √, and ± (v1.15; pressed right after an operator it starts a negative second
+  number, so 5 × −3 works — the − key there only replaces the operator). No "copy to answer" button on purpose: rounding and typing it in is part of the
   work. Brian asked about one in v1.14 and chose the middle option instead: leaving
   the calculator shows its last result under the answer box (`showCalcResult()`,
   "Calculator: 8.602325267") in the line that is empty until the verdict, so it costs
