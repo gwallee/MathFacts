@@ -177,7 +177,10 @@ are never mixed into a multiplication round, and both are off until you tick the
   make ten, `164 + 46`, or take away from a round number, `230 − 47`.
 - Each drill has its own section on the dashboard and its own "last time / best" on
   the phone, and the notification names the drill.
-- A round of either earns Chore Bank coins the same way a multiplication round does.
+- Coins: a round sends Chore Bank `10 × accuracy × that quiz's multiplier`. Harder
+  quizzes pay a little more — Division ×1.2 (12 for a perfect round), Problems ×1.3
+  (13), Multiplication and Add & Subtract ×1. Change them in `COIN_MULTIPLIER` in the
+  Apps Script. Chore Bank's daily cap and bonuses still apply on top.
 
 ### The Problems quiz
 

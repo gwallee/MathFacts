@@ -1008,6 +1008,21 @@ function notifyStatus_(sheet) {
 
 var CHOREBANK_DEFAULT_URL = 'https://chorebank.chorebank.workers.dev';
 var COINS_PER_SESSION = 10;   // a perfect round; scaled by accuracy
+
+// Harder quizzes pay a little more, to make them worth trying: a perfect
+// round is 10 x this. A kind that is not listed pays x1. Multiplication is
+// 'facts'. Chore Bank's daily cap and bonuses still apply on top.
+var COIN_MULTIPLIER = {
+  facts: 1,
+  addsub: 1,
+  division: 1.2,
+  problems: 1.3
+};
+
+function coinMultiplier_(quiz) {
+  var m = Number(COIN_MULTIPLIER[quiz || 'facts']);
+  return (isFinite(m) && m > 0) ? Math.min(m, 3) : 1;
+}
 var COINS_MAX_ATTEMPTS = 5;
 
 function choreBank_() {
@@ -1029,7 +1044,7 @@ function coinsPayload_(r) {
     kid_id: key,
     source: 'session',
     session_id: 'mf-' + key + '-' + ts,   // (studentKey, timestamp) is one session here too
-    amount: Math.round(COINS_PER_SESSION * accuracy),
+    amount: Math.round(COINS_PER_SESSION * accuracy * coinMultiplier_(quizKind_(r[COL_QUIZ - 1]))),
     problems: total,
     seconds: Math.round(Number(r[7]) || 0),
     accuracy: Math.round(accuracy * 1000) / 1000,

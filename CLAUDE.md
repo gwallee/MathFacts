@@ -401,6 +401,10 @@ git push origin main && git push origin main:gh-pages
 - v1.13 (2026-12-23): difficulty settings — first/second number sizes and make-ten
   problems for Add & Subtract, division's own range. Problems-quiz difficulty levels
   were not part of this.
+- 2026-12-23, Apps Script only: `COIN_MULTIPLIER` — Brian asked that harder quizzes
+  pay "not a lot more, but a small amount that is enough to entice them to try".
+  Division x1.2, Problems x1.3, multiplication and add & subtract x1 (the row does not
+  record the number sizes, so add & subtract cannot be graded by difficulty).
 - Known, not fixed (from the v1.6 review): `SCRIPT_URL` is public in config.js, so
   with `PARENT_PIN` empty anyone can read all sessions and edit settings. Not requested, do not add unless asked: adaptive/weighted problem
   selection, more Problems topics or difficulty levels, login, per-kid notification topics.
