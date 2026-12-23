@@ -1023,6 +1023,24 @@ function coinMultiplier_(quiz) {
   var m = Number(COIN_MULTIPLIER[quiz || 'facts']);
   return (isFinite(m) && m > 0) ? Math.min(m, 3) : 1;
 }
+
+/**
+ * For the quiz's start screen, which labels a quiz that pays more: what each
+ * kind earns over a multiplication round, in percent ({ division: 20,
+ * problems: 30 }). null when coins are not set up, so nothing is promised.
+ * Sent from here, never written into the quiz, so the label cannot drift from
+ * what is actually paid.
+ */
+function coinBonus_() {
+  if (!choreBank_()) return null;
+  var base = coinMultiplier_('facts');
+  var out = {};
+  for (var i = 0; i < QUIZ_KINDS.length; i++) {
+    var pct = Math.round((coinMultiplier_(QUIZ_KINDS[i]) / base - 1) * 100);
+    if (pct > 0) out[QUIZ_KINDS[i]] = pct;
+  }
+  return out;
+}
 var COINS_MAX_ATTEMPTS = 5;
 
 function choreBank_() {
@@ -1186,7 +1204,7 @@ function doGet(e) {
 
     // The quiz only needs settings, and asks for them on every open.
     if (params.settings) {
-      return json_({ ok: true, settings: readSettings_() });
+      return json_({ ok: true, settings: readSettings_(), coinBonus: coinBonus_() });
     }
 
     var limit = parseInt(params.limit, 10);

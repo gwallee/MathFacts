@@ -180,13 +180,16 @@ are never mixed into a multiplication round, and both are off until you tick the
 - Coins: a round sends Chore Bank `10 × accuracy × that quiz's multiplier`. Harder
   quizzes pay a little more — Division ×1.2 (12 for a perfect round), Problems ×1.3
   (13), Multiplication and Add & Subtract ×1. Change them in `COIN_MULTIPLIER` in the
-  Apps Script. Chore Bank's daily cap and bonuses still apply on top.
+  Apps Script. Chore Bank's daily cap and bonuses still apply on top. The start
+  screen tags a quiz that pays more ("+20% coins"); the figure comes from the script,
+  so it appears once this `Code.gs` is deployed and Chore Bank is set up.
 
 ### The Problems quiz
 
 A second, slower quiz for harder material. A kid who has at least one topic ticked
-on the dashboard gets two buttons on their start screen: **Math Facts** (the timed
-drill, unchanged) and **Problems**.
+on the dashboard gets a card for each subject on their start screen: **Algebra**
+(solve for x, squares & roots) and **Geometry** (right triangles). A round asks only
+that subject's topics.
 
 | Topic | What it asks |
 |---|---|
@@ -199,13 +202,15 @@ drill, unchanged) and **Problems**.
   own calculator app puts the quiz in the background and the problem is lost.
 - The calculator works left to right as keys are pressed. A hypotenuse for legs 5
   and 7 is `5 x² + 7 x² = √`.
-- Triangle answers are rounded to 1 decimal place; `8.6` and `8.60` both count.
+- Answers that do not come out whole are rounded to 1 decimal place. Extra places
+  are fine: for `√150 = 12.2474…`, `12.2`, `12.25` and `12.247` all count; `12.3`
+  and `12` do not.
 - The timer defaults to 90 seconds a problem and 8 problems. A timeout is a miss.
 - Problems are picked at random from the ticked topics, and misses are not re-asked.
 - Scores are kept apart from Math Facts: the notification says "Problems quiz", and
   the dashboard has its own **Problems quiz** section with right answers by topic.
-- It needs the current `apps-script/Code.gs` deployed. Until then the Problems
-  button stays hidden and the dashboard says so.
+- It needs the current `apps-script/Code.gs` deployed. Until then the Algebra and
+  Geometry cards stay hidden and the dashboard says so.
 
 ### Adding a kid
 

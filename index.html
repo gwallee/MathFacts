@@ -29,7 +29,9 @@
     --progress:#a78bfa; --progress-track:#1a2338;
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  html,body{margin:0;height:100%;touch-action:manipulation}
+  /* overscroll-behavior: the page itself never scrolls, so it must not
+     rubber-band either - a dragged page is a start screen that "shakes". */
+  html,body{margin:0;height:100%;touch-action:manipulation;overscroll-behavior:none}
   body{
     background:var(--bg); color:var(--ink);
     font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;
@@ -44,7 +46,20 @@
   [hidden]{display:none !important}
 
   /* ---------------- picker & start ---------------- */
-  #screen-pick,#screen-start{align-items:center;justify-content:center;text-align:center;gap:8px}
+  /* These two screens scroll rather than clip. The column is centered with
+     auto margins, NOT justify-content:center: when a centered flex column is
+     taller than its box, half of the overflow goes off the TOP, where nothing
+     can scroll to it - on an iPhone that is under the status bar, which blurs
+     whatever is behind it. That is what happened to "Hi Caleb!" in v1.13.
+     Auto margins collapse to zero instead, so the top always stays put. */
+  #screen-pick,#screen-start{
+    align-items:center;text-align:center;overflow-y:auto;-webkit-overflow-scrolling:touch;
+    padding-top:max(18px,calc(env(safe-area-inset-top) + 12px));
+  }
+  .col{
+    margin:auto 0;flex:none;width:100%;max-width:400px;
+    display:flex;flex-direction:column;align-items:center;gap:8px;
+  }
   .hello{font-size:32px;font-weight:800}
   .sub{color:var(--muted);font-size:16px;line-height:1.6}
   .big-btn{
@@ -53,22 +68,50 @@
     background:linear-gradient(180deg,#63b0ff,#2b7fe0);box-shadow:0 8px 0 #1a5aa8;
   }
   .big-btn:active{transform:translateY(4px);box-shadow:0 4px 0 #1a5aa8}
-  /* The second quiz. Violet so it never reads as "the same button twice". */
-  .big-btn.alt{
-    margin-top:18px;padding:18px 44px;font-size:24px;color:#170a36;
-    background:linear-gradient(180deg,#c3b0ff,#8e70f2);box-shadow:0 8px 0 #5a3fc2;
+
+  /* More than one quiz: a list of cards, all the same size, each saying what
+     it is, how long it takes and (when it pays more) what it is worth. Only
+     the colored tile differs from card to card. */
+  .quizzes{display:flex;flex-direction:column;gap:10px;width:100%;margin-top:10px}
+  .quiz{
+    display:flex;align-items:center;gap:12px;width:100%;text-align:left;
+    border:1px solid #2a3862;border-radius:18px;padding:12px;
+    background:var(--card);color:var(--ink);font:inherit;box-shadow:0 4px 0 #1f2b4d;
   }
-  .big-btn.alt:active{box-shadow:0 4px 0 #5a3fc2}
-  /* Division, add & subtract: timed drills like the main one, so they share a
-     color with each other and not with the slow Problems quiz. */
-  .big-btn.alt.drill{
-    margin-top:14px;padding:15px 36px;font-size:22px;color:#04231d;
-    background:linear-gradient(180deg,#86e6d2,#35b59c);box-shadow:0 7px 0 #1e7d6b;
+  .quiz:active{transform:translateY(3px);box-shadow:0 1px 0 #1f2b4d;background:#1b2643}
+  .quiz .qi{
+    flex:none;width:46px;height:46px;border-radius:14px;
+    display:flex;align-items:center;justify-content:center;
+    font-size:28px;font-weight:800;line-height:1;color:#04121f;
+    background:linear-gradient(180deg,#63b0ff,#2b7fe0);
   }
-  .big-btn.alt.drill:active{box-shadow:0 3px 0 #1e7d6b}
+  .quiz .qi i{font-family:Georgia,"Times New Roman",serif;font-style:italic;font-size:30px;margin-top:-4px}
+  .quiz .qi svg{width:28px;height:28px;display:block}
+  .quiz.division .qi{background:linear-gradient(180deg,#86e6d2,#35b59c)}
+  .quiz.addsub .qi{background:linear-gradient(180deg,#ffd98a,#f0a63a)}
+  .quiz.algebra .qi{background:linear-gradient(180deg,#c3b0ff,#8e70f2)}
+  .quiz.geometry .qi{background:linear-gradient(180deg,#ffb3d4,#ea6aa6)}
+  .quiz .qt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+  .quiz .qn{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:19px;font-weight:800;line-height:1.2}
+  .quiz .qd{font-size:13px;color:var(--muted);line-height:1.35}
+  .quiz .qr{font-size:13px;color:var(--muted);line-height:1.35}
+  .quiz .qr b{color:var(--ink);font-weight:800}
+  .quiz .qr.new{color:var(--progress)}
+  .bonus{
+    flex:none;font-size:12px;font-weight:800;color:#ffd866;white-space:nowrap;
+    background:rgba(255,216,102,.13);border:1px solid rgba(255,216,102,.35);
+    border-radius:99px;padding:3px 9px;
+  }
+  /* Narrow phones: give the text the room, so a description stays on one line
+     and every card keeps the same height. */
+  @media (max-width:380px){
+    .quiz{gap:10px;padding-left:10px;padding-right:10px}
+    .quiz .qi{width:40px;height:40px;font-size:25px}
+  }
+  .coinnote{font-size:13px;color:#e6c96a;line-height:1.4;margin-top:4px}
+  .links{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 18px;margin-top:8px}
+  .links .switch{margin-top:0}
   #screen-play.wide .problem{font-size:clamp(34px,11.5vw,60px);letter-spacing:1px}
-  .probnote{margin-top:14px;font-size:13px;color:var(--muted);line-height:1.5;max-width:300px}
-  .probnote b{color:var(--ink)}
   .who{display:flex;flex-direction:column;gap:14px;margin-top:24px;width:100%;max-width:300px}
   .who button{
     border:0;border-radius:20px;padding:24px;font-size:26px;font-weight:800;
@@ -232,6 +275,20 @@
     font-size:14px;font-weight:700;background:#5a2b2b;color:#ffdada;
   }
 
+  /* The start screen with every quiz switched on is five cards tall. It
+     scrolls if it must, but tightening up first keeps it to one screen on
+     most phones. */
+  @media (max-height:760px){
+    .hello{font-size:27px}
+    .sub{font-size:15px;line-height:1.4}
+    .quizzes{gap:8px;margin-top:6px}
+    .quiz{padding:9px 12px}
+    .quiz .qi{width:42px;height:42px;font-size:26px}
+    .quiz .qn{font-size:18px}
+    .links{margin-top:2px}
+    .ver{margin-top:8px}
+  }
+
   /* Short phones (320x568, the first-gen SE): at full size the bottom keypad
      row - delete, 0 and the check - fell off the bottom of the screen. */
   @media (max-height:620px){
@@ -254,25 +311,30 @@
 
 <!-- ======================= WHO'S PRACTICING ======================= -->
 <section id="screen-pick" class="screen">
-  <div class="hello">Math Facts</div>
-  <div class="sub">Who's practicing?</div>
-  <div class="who" id="whoList"></div>
+  <div class="col">
+    <div class="hello">Math Facts</div>
+    <div class="sub">Who's practicing?</div>
+    <div class="who" id="whoList"></div>
+  </div>
 </section>
 
 <!-- ============================ START ============================ -->
 <section id="screen-start" class="screen">
-  <div class="hello" id="greeting">Math Facts</div>
-  <div class="sub" id="startBlurb"></div>
-  <div class="record" id="record"></div>
-  <button class="big-btn" id="startBtn">Start</button>
-  <button class="big-btn alt drill" id="divBtn" hidden>Division</button>
-  <button class="big-btn alt drill" id="addBtn" hidden>Add &amp; Subtract</button>
-  <button class="big-btn alt" id="probBtn" hidden>Problems</button>
-  <div class="probnote" id="probNote" hidden></div>
-  <button class="switch" id="soundBtn">Sound: on</button>
-  <button class="switch" id="switchBtn" hidden>Not you? Switch</button>
-  <div class="note" id="pendingNote" hidden></div>
-  <div class="ver" id="ver"></div>
+  <div class="col">
+    <div class="hello" id="greeting">Math Facts</div>
+    <div class="sub" id="startBlurb"></div>
+    <!-- One quiz: the big Start button. More than one: the card list. -->
+    <div class="record" id="record"></div>
+    <button class="big-btn" id="startBtn">Start</button>
+    <div class="quizzes" id="quizList" hidden></div>
+    <div class="coinnote" id="coinNote" hidden></div>
+    <div class="links">
+      <button class="switch" id="soundBtn">Sound: on</button>
+      <button class="switch" id="switchBtn" hidden>Not you? Switch</button>
+    </div>
+    <div class="note" id="pendingNote" hidden></div>
+    <div class="ver" id="ver"></div>
+  </div>
 </section>
 
 <!-- ============================ PLAY ============================= -->
@@ -408,7 +470,7 @@ var CONFIG = (function () {
 // Shown small on the start screen. THE version number: bump it on every
 // deploy (sw.js no longer needs a matching bump — see its header), so a phone
 // running stale code is obvious rather than mysterious.
-var APP_VERSION = 'v1.13';
+var APP_VERSION = 'v1.14';
 
 // Running inside another page — Chore Bank's Math Facts tab. There, the kid is
 // already logged in to Chore Bank as themselves, so the quiz stays on the kid in
@@ -424,14 +486,31 @@ var SETTINGS_KEY = 'mathfacts_settings_v1';
 var WHO_KEY = 'mathfacts_student_v1';
 var HISTORY_KEY = 'mathfacts_history_v1';
 var SOUND_KEY = 'mathfacts_sound_v1';
+var BONUS_KEY = 'mathfacts_bonus_v1';
 var RING_C = 201.06;              // 2·π·r for r = 32, matching the SVG above
 
 /* The second quiz. Which topics a kid gets (if any), how many problems and
    how long each one is allowed all come from the Sheet, like the facts
    settings. A kid with no topics never sees the Problems button. */
 var PROB_TOPICS = ['squares', 'triangles', 'algebra'];
+// On the start screen the Problems quiz is one card per subject, and a round
+// asks only that subject's topics (of the ones switched on for this kid).
+// Every topic in PROB_TOPICS must be in exactly one subject, or it is never
+// asked. To the Sheet a round is still a 'problems' session with its usual
+// per-topic tally, so the script and the dashboard know nothing of subjects.
+var PROB_CATS = [
+  { id: 'algebra', name: 'Algebra', topics: ['algebra', 'squares'] },
+  { id: 'geometry', name: 'Geometry', topics: ['triangles'] }
+];
 var PROB_ANSWER_CHARS = 7;        // sign and decimal point included
 var PROB_FEEDBACK_MS_WRONG = 2800; // longer: the right answer is worth reading
+
+// What a quiz pays over a multiplication round, in percent, e.g.
+// { division: 20, problems: 30 }. It comes from the Apps Script with the
+// settings (the amounts are decided there, so the start screen can never
+// promise something the script does not pay) and is {} when the script is
+// older than v1.14 or Chore Bank coins are not set up.
+var COIN_BONUS = {};
 
 var STUDENTS = {};                // live settings, keyed by student key
 var studentKey = '';              // who is practicing right now
@@ -458,12 +537,10 @@ function randInt(min, max) {
   return Math.floor(Math.random() * (max - min + 1)) + min;
 }
 
-/** 45 -> "45 seconds", 90 -> "1½ minutes", 120 -> "2 minutes". */
-function timeWords(sec) {
-  if (sec < 60) return sec + ' seconds';
-  if (sec % 60 === 0) return (sec / 60) + (sec === 60 ? ' minute' : ' minutes');
-  if (sec % 30 === 0) return Math.floor(sec / 60) + '\u00BD minutes';
-  return mmss(sec) + ' minutes';
+/** For a quiz card, where the line is short: "12 sec", "3 min", "1:30 min". */
+function shortTime(sec) {
+  if (sec < 60) return sec + ' sec';
+  return (sec % 60 === 0 ? String(sec / 60) : mmss(sec)) + ' min';
 }
 
 function mmss(sec) {
@@ -477,6 +554,7 @@ function show(id) {
   var all = document.querySelectorAll('.screen');
   for (var i = 0; i < all.length; i++) all[i].classList.remove('on');
   el(id).classList.add('on');
+  el(id).scrollTop = 0;
 }
 
 function urlLooksSet() {
@@ -557,9 +635,21 @@ function applySettings(source) {
   }
 }
 
+/** { division: 20, problems: 30 } from whatever the script sent; junk is dropped. */
+function cleanBonus(raw) {
+  var out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  ['division', 'addsub', 'problems'].forEach(function (k) {
+    var pct = Math.round(Number(raw[k]));
+    if (isFinite(pct) && pct > 0 && pct <= 200) out[k] = pct;
+  });
+  return out;
+}
+
 /** Cached settings win over the config.js fallback. */
 function loadSettings() {
   applySettings(readCachedSettings() || (window.MATH_CONFIG && window.MATH_CONFIG.STUDENTS) || {});
+  try { COIN_BONUS = cleanBonus(JSON.parse(localStorage.getItem(BONUS_KEY) || 'null')); } catch (e) {}
 }
 
 /** Ask the Sheet for the current settings; harmless if it fails. */
@@ -570,12 +660,17 @@ function refreshSettings() {
 
   fetch(url).then(function (r) { return r.json(); }).then(function (data) {
     if (!data || !data.ok || !data.settings || !Object.keys(data.settings).length) return;
-    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(data.settings)); } catch (e) {}
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(data.settings));
+      // Absent (an older script, or coins switched off) clears it.
+      localStorage.setItem(BONUS_KEY, JSON.stringify(cleanBonus(data.coinBonus)));
+    } catch (e) {}
 
     // Never move the goalposts mid-session — not even in the pause between
     // problems. The copy just saved is picked up when the round ends.
     if (inSession) return;
     applySettings(data.settings);
+    COIN_BONUS = cleanBonus(data.coinBonus);
 
     if (studentKey && STUDENTS[studentKey]) {
       me = STUDENTS[studentKey];
@@ -803,10 +898,146 @@ function paintPicker() {
   }
 }
 
+/** The topics a Problems card asks: that subject's, of the ones this kid has. */
+function catTopics(catId) {
+  for (var i = 0; i < PROB_CATS.length; i++) {
+    if (PROB_CATS[i].id === catId) {
+      return PROB_CATS[i].topics.filter(function (t) { return me.probTopics.indexOf(t) !== -1; });
+    }
+  }
+  return [];
+}
+
+function catWords(topics) {
+  var has = function (t) { return topics.indexOf(t) !== -1; };
+  if (has('algebra') && has('squares')) return 'Equations &amp; roots';
+  if (has('algebra')) return 'Solve for <i>x</i>';
+  if (has('squares')) return 'Squares &amp; roots';
+  return 'Right triangles';
+}
+
+/** Each quiz keeps its own "last time" and best. */
+function histFocus(kind, cat, focus) {
+  if (kind === 'facts') return focus;
+  return (kind === 'problems' && cat) ? 'problems-' + cat : kind;
+}
+
+function recordLine(list, firstTime) {
+  if (!list.length) return '<span class="qr new">' + firstTime + '</span>';
+  var last = list[list.length - 1];
+  var best = bestOf(list);
+  return '<span class="qr">Last <b>' + last.s + '/' + last.n + '</b>' +
+    ' &middot; Best <b>' + best.s + '/' + best.n + '</b>' +
+    (best.s === best.n && pace(best) !== null ? ' in <b>' + mmss(best.a) + '</b>' : '') +
+    '</span>';
+}
+
+/** One card per quiz switched on for this kid, in the order they are listed. */
+function quizCards() {
+  var each = ' &middot; ' + shortTime(me.secondsPerProblem) + ' each';
+  var cards = [{
+    kind: 'facts', cat: '', cls: 'facts', icon: '&times;', name: 'Multiplication',
+    desc: (me.focus === ''
+      ? me.problemsPerSession + ' facts &middot; ' + me.minFactor + ' to ' + me.maxFactor
+      : 'The ' + me.focus + 's &middot; ' + me.problemsPerSession + ' problems') + each,
+    first: me.focus === '' ? 'First round &mdash; good luck!'
+                           : 'First time on the ' + me.focus + 's &mdash; good luck!'
+  }];
+
+  if (me.division) {
+    var lo = me.divMin || me.minFactor;
+    var hi = Math.max(lo, me.divMax || me.maxFactor);
+    cards.push({
+      kind: 'division', cat: '', cls: 'division', icon: '&divide;', name: 'Division',
+      desc: me.problemsPerSession + ' problems &middot; ' + lo + ' to ' + hi + each,
+      first: 'First time &mdash; give it a try!'
+    });
+  }
+
+  if (me.addOps.length) {
+    var both = me.addOps.length === 2;
+    var sub = me.addOps[0] === 'sub';
+    var sizes = me.addDigits.concat(me.addDigits2);
+    var big = Math.max.apply(null, sizes), small = Math.min.apply(null, sizes);
+    cards.push({
+      kind: 'addsub', cat: '', cls: 'addsub',
+      icon: both ? '&plusmn;' : sub ? '&minus;' : '+',
+      name: both ? 'Add &amp; Subtract' : sub ? 'Subtraction' : 'Addition',
+      desc: me.addCount + ' problems &middot; ' +
+            (big === small ? big + '-digit numbers' : 'up to ' + big + ' digits') +
+            ' &middot; ' + shortTime(me.addSeconds) + ' each',
+      first: 'First time &mdash; give it a try!'
+    });
+  }
+
+  PROB_CATS.forEach(function (c) {
+    var topics = catTopics(c.id);
+    if (!topics.length) return;
+    cards.push({
+      kind: 'problems', cat: c.id, cls: c.id, name: c.name,
+      icon: c.id === 'geometry'
+        ? '<svg viewBox="0 0 28 28" aria-hidden="true"><polygon points="5,4 5,24 25,24" ' +
+          'fill="none" stroke="#04121f" stroke-width="3.2" stroke-linejoin="round"/></svg>'
+        : '<i>x</i>',
+      desc: catWords(topics) + ' &middot; ' + me.probCount + ' problems &middot; ' +
+            shortTime(me.probSeconds) + ' each',
+      first: 'Calculator built in &mdash; give it a try!'
+    });
+  });
+  return cards;
+}
+
 function paintStart() {
   if (!me) return;
   applyHomeScreenIdentity(studentKey);
   el('greeting').textContent = 'Hi ' + me.name + '!';
+  el('counter').textContent = '1 / ' + me.problemsPerSession;
+  el('ringNum').textContent = String(me.secondsPerProblem);
+  el('switchBtn').hidden = EMBEDDED || (Object.keys(STUDENTS).length < 2);
+
+  // One card per quiz switched on for this kid on the dashboard. With nothing
+  // extra it is the single big Start button it always was.
+  var cards = quizCards();
+  var multi = cards.length > 1;
+  el('record').hidden = multi;
+  el('startBtn').hidden = multi;
+  el('quizList').hidden = !multi;
+
+  var html = '';
+  var anyBonus = false;
+  if (multi) {
+    for (var i = 0; i < cards.length; i++) {
+      var c = cards[i];
+      var pct = COIN_BONUS[c.kind] || 0;
+      if (pct) anyBonus = true;
+      html +=
+        '<button class="quiz ' + c.cls + '" data-kind="' + c.kind + '" data-cat="' + c.cat + '">' +
+          '<span class="qi">' + c.icon + '</span>' +
+          '<span class="qt">' +
+            '<span class="qn"><span>' + c.name + '</span>' +
+              (pct ? '<span class="bonus">🪙 +' + pct + '% coins</span>' : '') + '</span>' +
+            '<span class="qd">' + c.desc + '</span>' +
+            recordLine(historyFor(histKey(studentKey, histFocus(c.kind, c.cat, me.focus))), c.first) +
+          '</span>' +
+        '</button>';
+    }
+  }
+  // Repainted on every settings reply, i.e. a second or so after each open.
+  // Only touch the list when it really changed: swapping the buttons out from
+  // under a finger loses the tap, and makes the screen flicker for nothing.
+  var listEl = el('quizList');
+  if (listEl.getAttribute('data-html') !== html) {
+    listEl.innerHTML = html;
+    listEl.setAttribute('data-html', html);
+  }
+  el('coinNote').hidden = !anyBonus;
+  el('coinNote').textContent = anyBonus ? '🪙 Harder quizzes earn extra Chore Bank coins.' : '';
+
+  if (multi) {
+    el('startBlurb').textContent = 'Pick a quiz';
+    return;
+  }
+
   el('startBlurb').innerHTML =
     (me.focus === ''
       ? me.problemsPerSession + ' multiplication facts<br>' +
@@ -815,29 +1046,6 @@ function paintStart() {
         me.problemsPerSession + ' problems, ' + me.focus + '&times;' + me.minFactor +
         ' to ' + me.focus + '&times;' + me.maxFactor) +
     ' &middot; ' + me.secondsPerProblem + ' seconds each';
-  el('counter').textContent = '1 / ' + me.problemsPerSession;
-  el('ringNum').textContent = String(me.secondsPerProblem);
-  el('switchBtn').hidden = EMBEDDED || (Object.keys(STUDENTS).length < 2);
-
-  // One button per drill switched on for this kid on the dashboard. With
-  // nothing extra it is the single Start button it always was.
-  var hasProbs = me.probTopics.length > 0;
-  var hasAdd = me.addOps.length > 0;
-  el('startBtn').textContent = (hasProbs || hasAdd || me.division) ? 'Multiplication' : 'Start';
-  el('divBtn').hidden = !me.division;
-  el('addBtn').hidden = !hasAdd;
-  el('addBtn').textContent = me.addOps.length === 2 ? 'Add & Subtract'
-                           : me.addOps[0] === 'sub' ? 'Subtraction' : 'Addition';
-  el('probBtn').hidden = !hasProbs;
-  el('probNote').hidden = !hasProbs;
-  if (hasProbs) {
-    var plist = historyFor(histKey(studentKey, 'problems'));
-    var plast = plist.length ? plist[plist.length - 1] : null;
-    el('probNote').innerHTML =
-      '<b>Problems:</b> ' + me.probCount + ' harder ones, calculator built in, ' +
-      timeWords(me.probSeconds) + ' each' +
-      (plast ? '<br>Last time <b>' + plast.s + '/' + plast.n + '</b>' : '');
-  }
 
   var list = historyFor(histKey(studentKey, me.focus));
   var rec = el('record');
@@ -1156,7 +1364,13 @@ function makeProbSet(n, topics) {
 function probIsRight(p, given) {
   var g = Number(given);
   if (given === '' || !isFinite(g)) return false;
-  if (p.dp) return Math.round(g * 10) === Math.round(p.answer * 10);
+  // The tenth it rounds to, or anything closer to the true value than that:
+  // for 12.2474 that is 12.2, 12.25 and 12.247 - a kid who keeps more places
+  // than asked has not got it wrong. (Rounding 12.25 again would give 12.3.)
+  if (p.dp) {
+    return Math.round(g * 10) === Math.round(p.answer * 10) ||
+           Math.abs(g - p.answer) < 0.05;
+  }
   return g === p.answer;
 }
 
@@ -1249,17 +1463,22 @@ function closeCalc() {
 
 /* ----------------------------- play ---------------------------- */
 
-function startSession(kind) {
+function startSession(kind, cat) {
   if (!me) { show('screen-pick'); return; }
   // A drill that is not switched on for this kid falls back to multiplication.
   if (!(kind === 'problems' && me.probTopics.length > 0) &&
       !(kind === 'division' && me.division) &&
       !(kind === 'addsub' && me.addOps.length > 0)) kind = 'facts';
   var isProb = (kind === 'problems');
+  // A Problems round is one subject. If that subject has since lost all its
+  // topics on the dashboard, ask whatever this kid does have.
+  var probTopics = isProb ? catTopics(cat) : [];
+  if (isProb && !probTopics.length) { probTopics = me.probTopics; cat = ''; }
   wakeAudio();          // this call is inside the tap, which iOS requires
   S = {
     kind: kind,
-    problems: isProb ? makeProbSet(me.probCount, me.probTopics)
+    cat: isProb ? cat : '',
+    problems: isProb ? makeProbSet(me.probCount, probTopics)
             : kind === 'division' ? makeDivision(me.problemsPerSession)
             : kind === 'addsub' ? makeAddSub(me.addCount)
             : makeProblems(me.problemsPerSession),
@@ -1444,7 +1663,7 @@ function finishSession() {
   // Read the record BEFORE this round joins it, and keep each mode's record
   // separate so a drilled table cannot set the mixed-round best.
   var isProb = (S.kind === 'problems');
-  var hk = histKey(studentKey, S.kind === 'facts' ? S.focus : S.kind);
+  var hk = histKey(studentKey, histFocus(S.kind, S.cat, S.focus));
   var past = historyFor(hk);
   var prevBest = bestOf(past);
   var prevLast = past.length ? past[past.length - 1] : null;
@@ -1830,17 +2049,27 @@ el('calc').addEventListener('click', function (ev) {
 });
 
 el('startBtn').addEventListener('click', function () { startSession('facts'); });
-el('probBtn').addEventListener('click', function () { startSession('problems'); });
-el('divBtn').addEventListener('click', function () { startSession('division'); });
-el('addBtn').addEventListener('click', function () { startSession('addsub'); });
+el('quizList').addEventListener('click', function (ev) {
+  var card = ev.target.closest('button[data-kind]');
+  if (card) startSession(card.getAttribute('data-kind'), card.getAttribute('data-cat'));
+});
 // "Again" repeats whichever quiz was just finished.
-el('againBtn').addEventListener('click', function () { startSession(S ? S.kind : 'facts'); });
+el('againBtn').addEventListener('click', function () {
+  startSession(S ? S.kind : 'facts', S ? S.cat : '');
+});
 el('homeBtn').addEventListener('click', function () { paintStart(); show('screen-start'); });
 el('soundBtn').addEventListener('click', function () { setSoundOn(!soundOn()); });
 el('switchBtn').addEventListener('click', function () { paintPicker(); show('screen-pick'); });
 el('retryBtn').addEventListener('click', function () {
   var arr = readPending();
   if (arr.length) deliver(arr[arr.length - 1], true);
+});
+
+// Every screen is exactly one viewport tall, so the page itself has nowhere to
+// scroll to. If the browser shifts it anyway (iOS has done this to home-screen
+// apps), put it back rather than leave the whole app sitting off-center.
+window.addEventListener('scroll', function () {
+  if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
 });
 
 document.addEventListener('visibilitychange', function () {

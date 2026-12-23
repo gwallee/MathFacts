@@ -112,8 +112,8 @@ in or out.
     (run installNotifyTrigger) before deploying the version**, or the web app can
     fail every request. `doGet` returns `notify: {timer, waiting, gaveUp, lastError}`
     for the dashboard banner.
-  - `doGet` returns sessions + settings; `?settings=1` returns settings only (what the
-    quiz asks for on every open); `?ping=1` is a health check.
+  - `doGet` returns sessions + settings; `?settings=1` returns settings and `coinBonus`
+    only (what the quiz asks for on every open); `?ping=1` is a health check.
   - Sessions are accepted by student **key or display name**, and only for a kid that
     exists in the `Settings` tab. Settings writes are clamped by `LIMITS`, never
     trusted. `{type:'settings', remove:[key]}` removes a kid (refuses the last one);
@@ -176,9 +176,8 @@ SecondsPerProblem | UpdatedAt | Focus`
 
 Brian asked for harder problems (right triangles for Caleb, algebra for Daniel),
 said the kids would need a calculator and more time, and chose a **second quiz**
-over mixing them into the facts drill. Start screen shows **Math Facts** and
-**Problems** for a kid with topics switched on; everyone else sees the old single
-**Start**.
+over mixing them into the facts drill. Since v1.14 the start screen shows it as one
+card per subject, **Algebra** and **Geometry** (see "The start screen" below).
 
 - Topics: `squares`, `triangles`, `algebra` (`PROB_TOPICS`, in `index.html`, the
   dashboard and `Code.gs` — keep the three lists in step). Generators are in
@@ -204,11 +203,48 @@ over mixing them into the facts drill. Start screen shows **Math Facts** and
   quiz and loses the problem. It is immediate-execution (no precedence), with x² and
   √. No "copy to answer" button on purpose: rounding and typing it in is part of the
   work.
-- Decimal answers (`dp: 1`) are right when they round to the same tenth. Algebra
-  answers are whole; about a quarter are negative, hence the ± key.
+- Decimal answers (`dp: 1`) are right when they round to the same tenth, or are
+  within 0.05 of the true value (v1.14) — so `12.25` for 12.2474 counts, where
+  rounding it a second time used to mark it wrong. Algebra answers are whole; about
+  a quarter are negative, hence the ± key.
 - Short screens: the Problems screen has `max-height` media queries (700px, 600px).
   Checked at 320×568, 375×620, 390×664 and 375×812 with the keypad and the calculator
   open. Re-check those if anything is added to that screen.
+
+## The start screen (v1.14)
+
+Brian's complaints about v1.13, from a screenshot of Caleb's phone: the greeting was
+hidden under the status bar's blur, the buttons were four different sizes ("lazy
+design"), nothing told a kid how to choose, and "Problems" said nothing.
+
+- **One quiz → the big Start button, as before. More than one → a list of cards**
+  (`quizCards()` / `paintStart()`), all the same size: colored tile, name, one line
+  of what/how many/how long, and that quiz's own "Last · Best" (or a first-time
+  line). The single-button layout still has "Can you beat 17?"; the cards do not.
+- **Problems is one card per subject** — `PROB_CATS`: Algebra = `algebra` + `squares`,
+  Geometry = `triangles` — and a round asks only that subject's topics (of the ones
+  the kid has). Quiz-side only: the row is still `Quiz = problems` with the usual
+  `Topics` tally, so `Code.gs` and the dashboard are untouched. Every topic must be
+  in exactly one subject or it is never asked. History keys are
+  `<kid>#problems-<subject>`; the old mixed `<kid>#problems` history is left unused.
+- **"+20% coins" tags** come from the script, never from the page: `?settings=1`
+  returns `coinBonus` (`coinBonus_()`: percent over a multiplication round, from
+  `COIN_MULTIPLIER`; `null` with no `CHOREBANK_TOKEN`). Cached in
+  `mathfacts_bonus_v1`. Absent = older script = no tags. It is not per kid: a kid who
+  is not in Chore Bank would see the tag on any extra quiz switched on for them.
+- **Why the greeting was blurred:** the column was 740px tall in a ~716px box, and
+  `justify-content:center` splits overflow between top and bottom, so the top went
+  under the status bar where nothing can scroll to it. The pick and start screens
+  now scroll, and the column is centered with auto margins (`.col`), which collapse
+  to zero instead of overflowing upward. Do not put `justify-content:center` back.
+  The measurements also suggested iOS reporting `100dvh` a status-bar short in the
+  home-screen app; unconfirmed, and the layout no longer depends on it.
+- **The "shake":** not reproduced (no iPhone here). Defensive only:
+  `overscroll-behavior:none`, a `scroll` listener that puts a shifted page back at
+  0,0, and `paintStart()` leaves the card list alone when its HTML is unchanged
+  (it used to rebuild on every settings reply, about a second after each open).
+- Checked at 402×874, 393×852, 375×667 (five cards fit, equal heights) and 320×568
+  (descriptions wrap and the screen scrolls).
 
 ## Division and Add & Subtract (v1.12)
 
@@ -405,6 +441,10 @@ git push origin main && git push origin main:gh-pages
   pay "not a lot more, but a small amount that is enough to entice them to try".
   Division x1.2, Problems x1.3, multiplication and add & subtract x1 (the row does not
   record the number sizes, so add & subtract cannot be graded by difficulty).
+- v1.14 (2026-12-23): start screen redone as equal cards with descriptions and coin
+  tags, Problems split into Algebra / Geometry, greeting no longer pushed under the
+  status bar, decimal answers accept extra places (section above). The coin tags need
+  the new `Code.gs` deployed; everything else is pages only.
 - Known, not fixed (from the v1.6 review): `SCRIPT_URL` is public in config.js, so
   with `PARENT_PIN` empty anyone can read all sessions and edit settings. Not requested, do not add unless asked: adaptive/weighted problem
   selection, more Problems topics or difficulty levels, login, per-kid notification topics.
