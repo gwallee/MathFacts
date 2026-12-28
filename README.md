@@ -152,6 +152,7 @@ Open the dashboard, tap that kid's tab, scroll to the bottom. You can change:
 | Addition / Subtraction | adds an Add & Subtract button; pick 1-, 2- and/or 3-digit numbers, its own problem count and timer |
 | Problems quiz topics | tick any to give that kid the Problems quiz (see below) |
 | Problems per quiz / seconds per problem | for the Problems quiz only |
+| Geography | question types, regions, 4 or 6 choices, questions per round and seconds (see below) |
 
 Tap **Save**. The change is stored in the Sheet, and the kid's phone picks it up the
 next time the app opens.
@@ -212,6 +213,28 @@ that subject's topics.
   the dashboard has its own **Problems quiz** section with right answers by topic.
 - It needs the current `apps-script/Code.gs` deployed. Until then the Algebra and
   Geometry cards stay hidden and the dashboard says so.
+
+### Geography
+
+US states and capitals, multiple choice, on its own card. On for Caleb, Daniel and
+Ellie as soon as the current `Code.gs` is deployed; off for a kid added later until
+you tick it.
+
+| Question type | What it asks |
+|---|---|
+| Find the state | one state is highlighted on the map; pick its name |
+| State → capital | "The capital of Illinois"; the wrong answers are mostly other cities in that state |
+| Capital → state | "Boise is the capital of which state?" |
+
+- Pick any of the four regions (Northeast, South, Midwest, West). One region is a good
+  way to start; a smaller set of regions keeps its own "last time / best".
+- 4 or 6 answers to choose from. Defaults are 4 answers, 15 questions, and 10 seconds
+  each (20 for Ellie).
+- Small northeastern states are shown on a closer map so they can be seen.
+- Random like everything else: misses are not re-asked, and a timeout is a miss.
+- The dashboard's **Geography** section has right answers by question type and a map
+  colored by how well that kid knows each state.
+- Coins: the normal rate (×1), since a guess is sometimes right.
 
 ### Adding a kid
 

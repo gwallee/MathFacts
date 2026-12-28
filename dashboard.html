@@ -12,6 +12,7 @@
 <!-- Setup lives in config.js. Practice settings live in the Sheet and are
      edited at the bottom of this page. -->
 <script src="config.js"></script>
+<script src="geography.js" async></script>
 
 <style>
   :root{
@@ -132,6 +133,9 @@
   .topic .bar i{display:block;height:100%;border-radius:99px;background:#a78bfa}
   .topic .tnum{font-size:13px;color:var(--muted);width:86px;flex:none;text-align:right}
   .topic .tnum b{color:var(--ink)}
+  .usmap{display:block;width:100%;height:auto}
+  .maplegend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--muted);padding:8px 4px 6px}
+  .maplegend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
   .session .when small .pm{display:block;margin-top:2px}
   .session .when small .pm em{font-style:normal;color:#ffb3b3}
   .save{
@@ -377,6 +381,7 @@ function normalize(rows) {
       // never mixed in a chart: a 90-second triangle is not a 12-second fact.
       quiz: QUIZ_ORDER.indexOf(r.quiz) === -1 ? '' : r.quiz,
       topics: (r.topics && typeof r.topics === 'object') ? r.topics : {},
+      states: (r.states && typeof r.states === 'object') ? r.states : {},
       missed: Array.isArray(r.missed) ? r.missed : []
     };
   }).filter(function (s) { return s.total > 0 && !isNaN(s.when.getTime()); });
@@ -433,14 +438,16 @@ function quizSessionsFor(key, kind) {
 }
 
 // The drills beyond multiplication, in the order their sections appear.
-var QUIZ_ORDER = ['division', 'addsub', 'problems'];
-var QUIZ_NAMES = { division: 'Division', addsub: 'Add & subtract', problems: 'Problems quiz' };
+var QUIZ_ORDER = ['division', 'addsub', 'problems', 'geography'];
+var QUIZ_NAMES = { division: 'Division', addsub: 'Add & subtract', problems: 'Problems quiz',
+                   geography: 'Geography' };
 var OP_SIGN = { '/': '÷', '+': '+', '-': '−' };
 
 function quizEnabled(s, kind) {
   if (!s) return false;
   if (kind === 'division') return s.division === true;
   if (kind === 'addsub') return !!(s.addOps && s.addOps.length);
+  if (kind === 'geography') return !!(s.geoTopics && s.geoTopics.length);
   return !!(s.probTopics && s.probTopics.length);
 }
 
@@ -449,12 +456,75 @@ function problemsSection(key) {
   return QUIZ_ORDER.map(function (kind) { return quizSection(key, kind); }).join('');
 }
 
-var TOPIC_NAMES = { squares: 'Squares & roots', triangles: 'Right triangles', algebra: 'Solve for x' };
+var TOPIC_NAMES = { squares: 'Squares & roots', triangles: 'Right triangles', algebra: 'Solve for x',
+                    states: 'Find the state', capitals: 'State → capital',
+                    capstates: 'Capital → state' };
 var TOPIC_ORDER = ['squares', 'triangles', 'algebra'];
+var GEO_TOPIC_ORDER = ['states', 'capitals', 'capstates'];
+var GEO_REGIONS = [['NE', 'Northeast', 'Maine to Pennsylvania, 9 states'],
+                   ['S', 'South', 'Delaware to Texas, 16 states'],
+                   ['MW', 'Midwest', 'Ohio to Kansas, 12 states'],
+                   ['W', 'West', 'Montana to Hawaii, 13 states']];
 var TOPIC_HINTS = {
+  states: 'one state is highlighted on the map; pick its name',
+  capitals: '“The capital of Illinois” — the wrong answers are other cities there',
+  capstates: '“Boise is the capital of which state?”',
   squares: '13², √144, and roots like √50 to 1 decimal',
   triangles: 'find the hypotenuse or a missing leg',
   algebra: 'equations like 3x + 4 = 19, some negative answers'
+};
+
+var GEO_MAP_SESSIONS = 20;      // a round asks ~15 of 50 states, so look further back
+
+/** {IL: [right, asked]} over the last few Geography rounds. */
+function stateTally(key) {
+  var out = {};
+  quizSessionsFor(key, 'geography').slice(-GEO_MAP_SESSIONS).forEach(function (x) {
+    for (var st in x.states) {
+      var pair = x.states[st];
+      if (!Array.isArray(pair)) continue;
+      if (!out[st]) out[st] = [0, 0];
+      out[st][0] += Number(pair[0]) || 0;
+      out[st][1] += Number(pair[1]) || 0;
+    }
+  });
+  return out;
+}
+
+/** The map colored by how often each state was right, and the weakest ones. */
+function geoMapHtml(key) {
+  if (!window.US_GEO) return '';
+  var tally = stateTally(key);
+  var KEY = [['#31c48d', 'mostly right'], ['#f7b955', 'half to 80%'],
+             ['#f96a6a', 'under half'], ['#2a3862', 'not asked yet']];
+  function level(t) {
+    if (!t || !t[1]) return 3;
+    var f = t[0] / t[1];
+    return f >= 0.8 ? 0 : f >= 0.5 ? 1 : 2;
+  }
+  var weak = US_GEO.states.filter(function (s) {
+    return tally[s.code] && tally[s.code][1] - tally[s.code][0] >= 2;
+  }).sort(function (a, b) {
+    var x = tally[a.code], y = tally[b.code];
+    return (y[1] - y[0]) - (x[1] - x[0]) || x[0] / x[1] - y[0] / y[1];
+  }).slice(0, 6);
+  return '<div class="panel" style="margin-top:10px">' +
+    US_GEO.svg(function (s) { return KEY[level(tally[s.code])][0]; }, null,
+               'US map colored by how often each state was answered right') +
+    '<div class="maplegend">' + KEY.map(function (k) {
+      return '<span><i style="background:' + k[0] + '"></i>' + k[1] + '</span>';
+    }).join('') + '</div>' +
+    '<div class="cap">' + (weak.length
+      ? 'Missed most: ' + weak.map(function (s) {
+          return s.name + ' (' + tally[s.code][0] + ' of ' + tally[s.code][1] + ' right)';
+        }).join(', ') + '.'
+      : 'No state missed more than once.') +
+    ' All question types together, last ' + GEO_MAP_SESSIONS + ' rounds.</div></div>';
+}
+
+// geography.js calls this if it arrives after the page was drawn.
+window.geographyReady = function () {
+  if (el('geoMap')) el('geoMap').innerHTML = geoMapHtml(ACTIVE);
 };
 
 /**
@@ -499,7 +569,7 @@ function quizSection(key, kind) {
     }
   });
   var rows = '';
-  TOPIC_ORDER.forEach(function (t) {
+  (kind === 'geography' ? GEO_TOPIC_ORDER : TOPIC_ORDER).forEach(function (t) {
     if (!tally[t] || !tally[t][1]) return;
     var frac = tally[t][0] / tally[t][1];
     rows += '<div class="topic"><div class="tname">' + esc(TOPIC_NAMES[t]) + '</div>' +
@@ -512,11 +582,13 @@ function quizSection(key, kind) {
             '<div class="cap" style="padding:8px 4px 0;color:#9fb0d0;font-size:12px">' +
             'Right answers by topic over the last ' + win.length + ' session' +
             (win.length === 1 ? '' : 's') + ' · about ' + Math.round(per) +
-            's per problem lately.</div>';
+            's per ' + (kind === 'geography' ? 'question' : 'problem') + ' lately.</div>';
   } else if (!isProblems) {
     html += '<div class="cap" style="padding:8px 4px 0;color:#9fb0d0;font-size:12px">' +
             'About ' + secs(per) + 's per problem over the last ' + last5.length + '.</div>';
   }
+
+  if (kind === 'geography') html += '<div id="geoMap">' + geoMapHtml(key) + '</div>';
 
   html += '<div style="margin-top:12px">';
   probs.slice(-8).reverse().forEach(function (x) {
@@ -531,7 +603,7 @@ function quizSection(key, kind) {
            : (Number(m.given) === Number(m.correct) ? 'had ' + m.given + ', did not press check'
                                                     : 'typed ' + m.given + ', ran out of time'))
         : (blank ? 'left blank' : 'said ' + m.given);
-      var asked = isProblems ? m.q : m.a + ' ' + (OP_SIGN[m.op] || '×') + ' ' + m.b;
+      var asked = m.q ? m.q : m.a + ' ' + (OP_SIGN[m.op] || '×') + ' ' + m.b;
       misses += '<span class="pm">' + esc(asked) + ' = ' + esc(m.correct) +
                 ' <em>(' + esc(said) + ')</em></span>';
     });
@@ -840,6 +912,31 @@ function settingsCard(key) {
     html += field_('setProbSeconds', 'Seconds per problem',
                    '90 is a minute and a half; a timeout is a miss', s.probSeconds,
                    'number', 15, 600);
+  }
+
+  html += '<div class="subhead">GEOGRAPHY<small>US states and capitals, multiple choice. ' +
+          'Untick all three question types to take it off ' + esc(s.name) +
+          '&rsquo;s start screen.</small></div>';
+  if (s.geoTopics === undefined) {
+    html += '<div class="field"><label>Not available yet<small>The Apps Script is ' +
+            'older than this page. Paste the current apps-script/Code.gs into the ' +
+            'script editor, re-enter the ntfy topic, and deploy a new version.' +
+            '</small></label></div>';
+  } else {
+    GEO_TOPIC_ORDER.forEach(function (t) {
+      html += check_('setGeo_' + t, TOPIC_NAMES[t], TOPIC_HINTS[t], s.geoTopics.indexOf(t) !== -1);
+    });
+    GEO_REGIONS.forEach(function (g) {
+      html += check_('setGeoR_' + g[0], 'Region: ' + g[1], g[2], s.geoRegions.indexOf(g[0]) !== -1);
+    });
+    html += '<div class="field"><label for="setGeoChoices">Answers to choose from' +
+            '<small>a pure guess is right 1 time in 4, or 1 in 6</small></label>' +
+            '<select id="setGeoChoices">' + [4, 6].map(function (n) {
+              return '<option value="' + n + '"' + (s.geoChoices === n ? ' selected' : '') +
+                     '>' + n + '</option>';
+            }).join('') + '</select></div>';
+    html += field_('setGeoCount', 'Questions per round', '', s.geoCount, 'number', 5, 50);
+    html += field_('setGeoSeconds', 'Seconds per question', '', s.geoSeconds, 'number', 5, 120);
   }
 
   if (PIN_REQUIRED) {
@@ -1160,6 +1257,20 @@ function wireSettings(key) {
       });
       body.probCount = Number(el('setProbCount').value);
       body.probSeconds = Number(el('setProbSeconds').value);
+    }
+
+    if (el('setGeoCount')) {
+      body.geoTopics = GEO_TOPIC_ORDER.filter(function (t) { return el('setGeo_' + t).checked; });
+      body.geoRegions = GEO_REGIONS.map(function (g) { return g[0]; })
+        .filter(function (g) { return el('setGeoR_' + g).checked; });
+      body.geoChoices = Number(el('setGeoChoices').value);
+      body.geoCount = Number(el('setGeoCount').value);
+      body.geoSeconds = Number(el('setGeoSeconds').value);
+      if (body.geoTopics.length && !body.geoRegions.length) {
+        msg.className = 'saveMsg bad';
+        msg.textContent = 'Tick at least one region for Geography.';
+        return;
+      }
     }
 
     if (!body.name) { msg.className = 'saveMsg bad'; msg.textContent = 'Name cannot be empty.'; return; }

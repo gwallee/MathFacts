@@ -125,6 +125,9 @@ in or out.
     precisely because it is checked here and not in the public page source.
   - `testNotification` / `testAppendRow` / `showSettings` / `testChoreBank` are for running
     by hand. `testAppendRow` sends `test: true`, so its fake row earns no coins.
+- `geography.js` (v1.16) — the 50 states: names, capitals, regions, decoy cities, map
+  outlines, and `US_GEO.svg()`. Used by both pages, loaded `async`; each defines
+  `window.geographyReady` for when it arrives late. Data only, no settings.
 - `sw.js` — since v1.7 **`APP_VERSION` in index.html is the only number to bump on
   a deploy.** `CACHE = 'mathfacts-vN'` changes only when sw.js's own caching scheme
   changes: every successful network fetch overwrites the cached copy, so a release
@@ -251,6 +254,31 @@ design"), nothing told a kid how to choose, and "Problems" said nothing.
   (it used to rebuild on every settings reply, about a second after each open).
 - Checked at 402×874, 393×852, 375×667 (five cards fit, equal heights) and 320×568
   (descriptions wrap and the screen scrolls).
+
+## Geography (v1.16)
+
+Brian asked for states and capitals, chose multiple choice ("four or even six"), all
+three kids, US only for now. Session kind `geography`; its own card and dashboard section.
+
+- Topics `states` / `capitals` / `capstates` (`GEO_TOPICS` in `index.html` and `Code.gs`,
+  `GEO_TOPIC_ORDER` on the dashboard: keep in step). Settings columns U–Y: `GeoTopics`
+  (blank = that kid's `DEFAULT_STUDENTS.geoTopics`, all three on; `none` = off),
+  `GeoRegions` (`NE,S,MW,W`), `GeoCount`, `GeoSeconds`, `GeoChoices` (4 or 6).
+- Sessions: `Topics` as in Problems, plus column Q `States` = `{"IL": [right, asked]}`,
+  which the dashboard map needs because `Missed` alone cannot tell "knows it" from "never
+  asked". A miss is `{q, correct, given, timeout, topic, st}`.
+- Wrong answers are plausible on purpose: nearby states, or other cities in the same
+  state. No decoy city may be that state's own capital (some share a name with another
+  state's capital, e.g. Charleston SC; the choices are deduplicated).
+- Each question type deals from a shuffled deck, so no repeats until it runs out, and
+  never the same state twice running (one question can answer the next). Not adaptive.
+- One tap answers; taps in the first 250ms are ignored as leftovers from the last question.
+- States too small to see get a closer view (`US_GEO.viewFor`).
+- Same version-skew rule: no `geoTopics` in the settings = older script = card hidden.
+- Pays x1 coins, because guessing earns something. Tap-the-state-on-the-map, typed answers
+  and world geography were discussed as later options, not built.
+- Testing note: a Playwright screenshot of the whole (very tall) settings card shifts the
+  page, so a click straight after it can miss Save. Not an app bug.
 
 ## Division and Add & Subtract (v1.12)
 
@@ -451,6 +479,8 @@ git push origin main && git push origin main:gh-pages
   tags, Problems split into Algebra / Geometry, greeting no longer pushed under the
   status bar, decimal answers accept extra places (section above). The coin tags need
   the new `Code.gs` deployed; everything else is pages only.
+- v1.16 (2026-12-28): Geography quiz (section above). Needs the new `Code.gs` deployed
+  before the card appears.
 - Known, not fixed (from the v1.6 review): `SCRIPT_URL` is public in config.js, so
   with `PARENT_PIN` empty anyone can read all sessions and edit settings. Not requested, do not add unless asked: adaptive/weighted problem
   selection, more Problems topics or difficulty levels, login, per-kid notification topics.

@@ -23,6 +23,7 @@ const PRECACHE = [
   'index.html',
   'dashboard.html',
   'config.js',
+  'geography.js',
   'manifest.webmanifest',
   'caleb.webmanifest',
   'ellie.webmanifest',

@@ -16,6 +16,9 @@
 <!-- Setup lives in config.js. Each kid's range and timer come from the
      Sheet and are edited on the parent dashboard, not here. -->
 <script src="config.js"></script>
+<!-- State names, capitals and the map. async: nothing waits for it, and the
+     Geography card simply appears once it is here. -->
+<script src="geography.js" async></script>
 
 <style>
   :root{
@@ -91,6 +94,7 @@
   .quiz.addsub .qi{background:linear-gradient(180deg,#ffd98a,#f0a63a)}
   .quiz.algebra .qi{background:linear-gradient(180deg,#c3b0ff,#8e70f2)}
   .quiz.geometry .qi{background:linear-gradient(180deg,#ffb3d4,#ea6aa6)}
+  .quiz.geography .qi{background:linear-gradient(180deg,#a5e08a,#58ad4c)}
   .quiz .qt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
   .quiz .qn{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:19px;font-weight:800;line-height:1.2}
   .quiz .qd{font-size:13px;color:var(--muted);line-height:1.35}
@@ -238,6 +242,33 @@
     .calc{gap:6px}
     .calc .ck{min-height:36px}
     #screen-play.probs .ring{transform:scale(.82);margin:-6px 0}
+  }
+
+  /* ---------- Geography: the map or a question, and answer buttons ---------- */
+  #screen-play.geo .pad,#screen-play.geo .answer{display:none}
+  #screen-play.geo .stage{min-height:0;overflow:hidden;gap:8px}
+  #screen-play.geo .problem{
+    width:100%;text-align:center;letter-spacing:0;line-height:1.2;
+    font-size:clamp(25px,7.6vw,36px);
+  }
+  #screen-play.geo .problem small{display:block;font-size:17px;font-weight:600;color:var(--muted)}
+  #screen-play.geo .usmap{display:block;width:100%;max-height:36vh;margin:0 auto 6px}
+  #screen-play.geo .verdict{font-size:17px;text-align:center}
+  .choices{display:none;grid-template-columns:1fr 1fr;gap:10px;padding-top:6px}
+  #screen-play.geo .choices{display:grid}
+  .choice{
+    border:3px solid transparent;border-radius:16px;background:var(--pad);color:var(--ink);
+    font:inherit;font-size:18px;font-weight:800;line-height:1.15;padding:8px 6px;min-height:72px;
+  }
+  .choice:active{background:var(--pad-press)}
+  .choices.six .choice{min-height:62px}
+  .choice.ok{background:#11331f;border-color:var(--good);color:#8ff0c4}
+  .choice.no{background:#3a1c1c;border-color:var(--bad);color:#ffc9c9}
+  @media (max-height:620px){
+    #screen-play.geo .usmap{max-height:31vh}
+    .choice{min-height:56px;font-size:16px}
+    .choices.six .choice{min-height:48px}
+    .choices{gap:8px}
   }
 
   /* ---------------- done ----------------- */
@@ -400,6 +431,8 @@
     <button class="ck op" data-c="+" aria-label="plus">+</button>
   </div>
 
+  <div class="choices" id="choices"></div>
+
   <div class="pad" id="pad">
     <button class="key x" data-k="neg" aria-label="plus or minus">&plusmn;</button>
     <button class="key x" data-k="dot" aria-label="decimal point">.</button>
@@ -478,7 +511,7 @@ var CONFIG = (function () {
 // Shown small on the start screen. THE version number: bump it on every
 // deploy (sw.js no longer needs a matching bump — see its header), so a phone
 // running stale code is obvious rather than mysterious.
-var APP_VERSION = 'v1.15';
+var APP_VERSION = 'v1.16';
 
 // Running inside another page — Chore Bank's Math Facts tab. There, the kid is
 // already logged in to Chore Bank as themselves, so the quiz stays on the kid in
@@ -510,6 +543,11 @@ var PROB_CATS = [
   { id: 'algebra', name: 'Algebra', topics: ['algebra', 'squares'] },
   { id: 'geometry', name: 'Geometry', topics: ['triangles'] }
 ];
+/* The Geography quiz: US states and capitals, multiple choice. The states and
+   the map are in geography.js; which questions, regions and how many choices
+   come from the Sheet. */
+var GEO_TOPICS = ['states', 'capitals', 'capstates'];
+var GEO_REGIONS = ['NE', 'S', 'MW', 'W'];
 var PROB_ANSWER_CHARS = 7;        // sign and decimal point included
 var PROB_FEEDBACK_MS_WRONG = 2800; // longer: the right answer is worth reading
 
@@ -586,7 +624,7 @@ function normalizeStudent(key, raw) {
              ? '' : Math.round(Number(raw.focus)),
     // Absent on an Apps Script that predates the Problems quiz. That script
     // would store a Problems session as a facts round, so absent means off.
-    probTopics: cleanTopics(raw.probTopics),
+    probTopics: cleanTopics(raw.probTopics, PROB_TOPICS),
     probCount: Math.max(1, Math.round(Number(raw.probCount)) || 8),
     probSeconds: Math.max(5, Math.round(Number(raw.probSeconds)) || 90),
     // The two extra timed drills. Both are absent on an Apps Script that
@@ -612,13 +650,23 @@ function normalizeStudent(key, raw) {
     }),
     addTens: raw.addTens === true,
     divMin: Math.max(0, Math.round(Number(raw.divMin)) || 0),
-    divMax: Math.max(0, Math.round(Number(raw.divMax)) || 0)
+    divMax: Math.max(0, Math.round(Number(raw.divMax)) || 0),
+    // Absent on a script older than v1.16, which would file a Geography round
+    // as multiplication. Absent means off.
+    geoTopics: cleanTopics(raw.geoTopics, GEO_TOPICS),
+    geoRegions: GEO_REGIONS.filter(function (g) {
+      return !Array.isArray(raw.geoRegions) || !raw.geoRegions.length ||
+             raw.geoRegions.indexOf(g) !== -1;
+    }),
+    geoCount: Math.max(1, Math.round(Number(raw.geoCount)) || 15),
+    geoSeconds: Math.max(3, Math.round(Number(raw.geoSeconds)) || 10),
+    geoChoices: Number(raw.geoChoices) === 6 ? 6 : 4
   };
 }
 
-function cleanTopics(value) {
+function cleanTopics(value, known) {
   var parts = Array.isArray(value) ? value : String(value || '').split(',');
-  return PROB_TOPICS.filter(function (t) {
+  return known.filter(function (t) {
     for (var i = 0; i < parts.length; i++) {
       if (String(parts[i]).trim().toLowerCase() === t) return true;
     }
@@ -647,7 +695,7 @@ function applySettings(source) {
 function cleanBonus(raw) {
   var out = {};
   if (!raw || typeof raw !== 'object') return out;
-  ['division', 'addsub', 'problems'].forEach(function (k) {
+  ['division', 'addsub', 'problems', 'geography'].forEach(function (k) {
     var pct = Math.round(Number(raw[k]));
     if (isFinite(pct) && pct > 0 && pct <= 200) out[k] = pct;
   });
@@ -924,10 +972,33 @@ function catWords(topics) {
   return 'Right triangles';
 }
 
+/** Is Geography on for this kid, and has its data arrived? */
+function geoOn() {
+  return !!(me && me.geoTopics.length && window.US_GEO);
+}
+
+/** '' for the whole country, else e.g. 'NE-S': fewer regions is an easier
+    round, so it keeps its own best (see histKey). */
+function geoCat() {
+  return me.geoRegions.length === GEO_REGIONS.length ? '' : me.geoRegions.join('-');
+}
+
+function geoWords() {
+  var places = me.geoTopics.indexOf('states') !== -1;
+  var caps = me.geoTopics.length > (places ? 1 : 0);
+  var what = places && caps ? 'states &amp; capitals' : places ? 'states' : 'capitals';
+  if (me.geoRegions.length !== 1) return what;
+  // One region: name it, and keep the line short enough not to wrap.
+  return US_GEO.regions[me.geoRegions[0]] + (places && caps ? '' : ' ' + what);
+}
+
+// geography.js calls this if it arrives after the page is up.
+window.geographyReady = function () { if (me && !inSession) paintStart(); };
+
 /** Each quiz keeps its own "last time" and best. */
 function histFocus(kind, cat, focus) {
   if (kind === 'facts') return focus;
-  return (kind === 'problems' && cat) ? 'problems-' + cat : kind;
+  return cat ? kind + '-' + cat : kind;
 }
 
 function recordLine(list, firstTime) {
@@ -992,6 +1063,19 @@ function quizCards() {
       first: 'Calculator built in &mdash; give it a try!'
     });
   });
+
+  if (geoOn()) {
+    var words = geoWords();
+    cards.push({
+      kind: 'geography', cat: geoCat(), cls: 'geography', name: 'Geography',
+      icon: '<svg viewBox="0 0 28 28" aria-hidden="true" fill="none" stroke="#04121f" ' +
+            'stroke-width="2.4"><circle cx="14" cy="14" r="11"/><ellipse cx="14" cy="14" ' +
+            'rx="4.8" ry="11"/><path d="M3 14h22"/></svg>',
+      desc: words.charAt(0).toUpperCase() + words.slice(1) + ' &middot; ' + me.geoCount +
+            ' questions &middot; ' + shortTime(me.geoSeconds),
+      first: 'First time &mdash; give it a try!'
+    });
+  }
   return cards;
 }
 
@@ -1491,6 +1575,94 @@ function closeCalc() {
   el('screen-play').classList.remove('calc-open');
 }
 
+/* --------------------------- geography -------------------------- */
+/* Purely random like the rest. Each kind of question deals from its own
+   shuffled deck, so a state cannot repeat within a kind until they are all
+   used. The wrong answers are the plausible ones: neighboring states, or big
+   cities of the same state ("Chicago" for Illinois). */
+
+/** n states near this one. Alaska and Hawaii sit in insets, where "near" on
+    the drawing means nothing, so theirs are picked from everywhere. */
+function geoNeighbors(st, n) {
+  var others = US_GEO.states.filter(function (o) { return o !== st; });
+  if (st.code === 'AK' || st.code === 'HI') return shuffled(others).slice(0, n);
+  others = others.filter(function (o) { return o.code !== 'AK' && o.code !== 'HI'; });
+  function far(o) { return Math.pow(o.x - st.x, 2) + Math.pow(o.y - st.y, 2); }
+  others.sort(function (a, b) { return far(a) - far(b); });
+  return shuffled(others.slice(0, Math.max(8, n))).slice(0, n);
+}
+
+function genGeo(topic, st, choices) {
+  var p = { topic: topic, st: st.code }, wrong;
+  if (topic === 'capitals') {
+    p.html = geoMap(st) + '<small>The capital of</small>' + st.name;
+    p.q = 'Capital of ' + st.name;
+    p.correct = st.capital;
+    p.says = st.capital + ' is the capital of ' + st.name;
+    // Three cities of that state; a six-choice question adds nearby capitals.
+    wrong = shuffled(st.cities);
+    geoNeighbors(st, 8).forEach(function (o) {
+      if (wrong.indexOf(o.capital) === -1) wrong.push(o.capital);
+    });
+  } else {
+    if (topic === 'capstates') {
+      p.html = st.capital + '<small>is the capital of which state?</small>';
+      p.q = 'State with the capital ' + st.capital;
+      p.says = st.capital + ' is the capital of ' + st.name;
+    } else {
+      p.html = geoMap(st) + '<small>Which state is this?</small>';
+      p.q = 'State on the map';
+      p.says = 'This is ' + st.name;
+    }
+    p.correct = st.name;
+    wrong = geoNeighbors(st, choices - 1).map(function (o) { return o.name; });
+  }
+  p.choices = shuffled(wrong.slice(0, choices - 1).concat(p.correct));
+  return p;
+}
+
+function geoMap(st) {
+  return US_GEO.svg(function (s) { return s === st ? '#ffd866' : '#33456f'; },
+                    US_GEO.viewFor(st.code), 'US map with one state highlighted');
+}
+
+function makeGeo(n) {
+  var pool = US_GEO.states.filter(function (s) { return me.geoRegions.indexOf(s.region) !== -1; });
+  var decks = {}, out = [], prev = '';
+  while (out.length < n) {
+    var topic = me.geoTopics[randInt(0, me.geoTopics.length - 1)];
+    if (!decks[topic] || !decks[topic].length) decks[topic] = shuffled(pool);
+    var st = decks[topic].pop();
+    // Not the same state twice running: "Boise is the capital of which state?"
+    // straight after "The capital of Idaho" answers itself.
+    if (st.code === prev && decks[topic].length) {
+      decks[topic].unshift(st);
+      st = decks[topic].pop();
+    }
+    prev = st.code;
+    out.push(genGeo(topic, st, me.geoChoices));
+  }
+  return out;
+}
+
+function paintChoices(p) {
+  var box = el('choices');
+  box.className = 'choices' + (p.choices.length > 4 ? ' six' : '');
+  box.innerHTML = p.choices.map(function (c, i) {
+    return '<button class="choice" data-i="' + i + '">' + esc(c) + '</button>';
+  }).join('');
+}
+
+function choose(i) {
+  if (!acceptingInput || S.kind !== 'geography') return;
+  // A second tap meant for the last question must not answer this one.
+  if (performance.now() - S.shownAt < 250) return;
+  var c = S.problems[S.index].choices[i];
+  if (c === undefined) return;
+  S.typed = c;
+  resolveAnswer(false);
+}
+
 /* ----------------------------- play ---------------------------- */
 
 function startSession(kind, cat) {
@@ -1498,7 +1670,9 @@ function startSession(kind, cat) {
   // A drill that is not switched on for this kid falls back to multiplication.
   if (!(kind === 'problems' && me.probTopics.length > 0) &&
       !(kind === 'division' && me.division) &&
-      !(kind === 'addsub' && me.addOps.length > 0)) kind = 'facts';
+      !(kind === 'addsub' && me.addOps.length > 0) &&
+      !(kind === 'geography' && geoOn())) kind = 'facts';
+  var isGeo = (kind === 'geography');
   var isProb = (kind === 'problems');
   // A Problems round is one subject. If that subject has since lost all its
   // topics on the dashboard, ask whatever this kid does have.
@@ -1507,17 +1681,19 @@ function startSession(kind, cat) {
   wakeAudio();          // this call is inside the tap, which iOS requires
   S = {
     kind: kind,
-    cat: isProb ? cat : '',
+    cat: isProb ? cat : isGeo ? geoCat() : '',
     problems: isProb ? makeProbSet(me.probCount, probTopics)
             : kind === 'division' ? makeDivision(me.problemsPerSession)
             : kind === 'addsub' ? makeAddSub(me.addCount)
+            : isGeo ? makeGeo(me.geoCount)
             : makeProblems(me.problemsPerSession),
     // frozen for the whole session
-    seconds: isProb ? me.probSeconds
+    seconds: isProb ? me.probSeconds : isGeo ? me.geoSeconds
            : kind === 'addsub' ? me.addSeconds : me.secondsPerProblem,
     focus: kind === 'facts' ? me.focus : '',   // ditto — recorded with the result
     maxDigits: kind === 'addsub' ? 4 : CONFIG.MAX_ANSWER_DIGITS,   // 999 + 999
-    topics: {},                             // Problems quiz: topic -> [right, asked]
+    topics: {},                             // Problems, Geography: topic -> [right, asked]
+    states: {},                             // Geography: 'IL' -> [right, asked]
     index: 0,
     score: 0,
     missed: [],
@@ -1529,6 +1705,7 @@ function startSession(kind, cat) {
   };
   el('screen-play').classList.toggle('probs', isProb);
   el('screen-play').classList.toggle('wide', kind === 'addsub');
+  el('screen-play').classList.toggle('geo', isGeo);
   closeCalc();
   inSession = true;
   requestWakeLock();
@@ -1551,6 +1728,10 @@ function nextProblem() {
     calcReset();          // a fresh calculator for every problem
     paintCalc();
     closeCalc();
+  } else if (S.kind === 'geography') {
+    el('problem').innerHTML = p.html;
+    el('hint').textContent = '';
+    paintChoices(p);
   } else {
     el('problem').textContent = arithText(p);
     el('hint').textContent = '';
@@ -1590,6 +1771,7 @@ function stopTimer() {
 
 function press(k) {
   if (!acceptingInput) return;
+  if (S.kind === 'geography') { choose(Number(k) - 1); return; }   // keyboard 1-6
 
   var isProb = (S.kind === 'problems');
 
@@ -1626,19 +1808,30 @@ function resolveAnswer(timedOut) {
 
   var p = S.problems[S.index];
   var isProb = (S.kind === 'problems');
-  var correct = isProb ? p.correct : arithAnswer(p);
+  var isGeo = (S.kind === 'geography');
+  var correct = (isProb || isGeo) ? p.correct : arithAnswer(p);
   // Keep what was typed even on a timeout: "had 56 but never pressed the
   // check" is a very different miss from a blank. It still counts as a miss.
   var given = S.typed;
   var isRight = !timedOut &&
-                (isProb ? probIsRight(p, given) : Number(given) === correct);
+                (isProb ? probIsRight(p, given)
+                 : isGeo ? given === correct : Number(given) === correct);
   var shown = given.replace('-', '\u2212');
 
-  if (isProb) {
-    closeCalc();          // so the correction is not hidden behind it
-    var tally = S.topics[p.topic] || (S.topics[p.topic] = [0, 0]);
-    tally[1]++;
-    if (isRight) tally[0]++;
+  if (isProb) closeCalc();          // so the correction is not hidden behind it
+  function tally(into, key) {
+    var t = into[key] || (into[key] = [0, 0]);
+    t[1]++;
+    if (isRight) t[0]++;
+  }
+  if (isProb || isGeo) tally(S.topics, p.topic);
+  if (isGeo) {
+    tally(S.states, p.st);
+    var btns = el('choices').children;
+    for (var i = 0; i < btns.length; i++) {
+      if (p.choices[i] === correct && (isRight || CONFIG.SHOW_CORRECT_ON_MISS)) btns[i].classList.add('ok');
+      else if (p.choices[i] === given) btns[i].classList.add('no');
+    }
   }
 
   if (isRight) {
@@ -1650,7 +1843,9 @@ function resolveAnswer(timedOut) {
     el('verdict').className = 'verdict ok';
   } else {
     playWrong();
-    S.missed.push(isProb
+    S.missed.push(isGeo
+      ? { q: p.q, correct: correct, given: given, timeout: !!timedOut, topic: p.topic, st: p.st }
+      : isProb
       ? { q: p.q, correct: p.correct, given: given, timeout: !!timedOut, topic: p.topic }
       : (p.op ? { a: p.a, b: p.b, op: p.op, given: given, timeout: !!timedOut }
               : { a: p.a, b: p.b, given: given, timeout: !!timedOut }));
@@ -1665,6 +1860,7 @@ function resolveAnswer(timedOut) {
         (isProb ? 'answer: ' + String(correct).replace('-', '\u2212')
                 : arithText(p) + ' = ' + correct);
     }
+    if (isGeo && CONFIG.SHOW_CORRECT_ON_MISS) el('verdict').textContent = p.says;
     el('verdict').className = 'verdict no';
   }
 
@@ -1672,7 +1868,7 @@ function resolveAnswer(timedOut) {
   S.index++;
 
   setTimeout(nextProblem, isRight ? CONFIG.FEEDBACK_MS_CORRECT
-                        : (isProb ? PROB_FEEDBACK_MS_WRONG : CONFIG.FEEDBACK_MS_WRONG));
+                        : ((isProb || isGeo) ? PROB_FEEDBACK_MS_WRONG : CONFIG.FEEDBACK_MS_WRONG));
 }
 
 /* ---------------------------- finish --------------------------- */
@@ -1693,6 +1889,7 @@ function finishSession() {
   // Read the record BEFORE this round joins it, and keep each mode's record
   // separate so a drilled table cannot set the mixed-round best.
   var isProb = (S.kind === 'problems');
+  var isGeo = (S.kind === 'geography');
   var hk = histKey(studentKey, histFocus(S.kind, S.cat, S.focus));
   var past = historyFor(hk);
   var prevBest = bestOf(past);
@@ -1749,7 +1946,7 @@ function finishSession() {
   var list = el('missedList');
   list.innerHTML = '';
 
-  var missWord = (isProb || S.kind === 'addsub') ? 'Missed problems' : 'Missed facts';
+  var missWord = isGeo ? 'Missed questions' : (isProb || S.kind === 'addsub') ? 'Missed problems' : 'Missed facts';
   el('againBtn').textContent = isProb ? 'More problems' : 'Practice again';
 
   if (S.missed.length === 0) {
@@ -1768,10 +1965,10 @@ function finishSession() {
               : 'typed <b>' + esc(m.given) + '</b>, ran out of time'))
         : (m.given === '' ? 'left blank' : 'you said <b>' + esc(m.given) + '</b>');
       var row = document.createElement('div');
-      row.className = isProb ? 'miss long' : 'miss';
+      row.className = (isProb || isGeo) ? 'miss long' : 'miss';
       row.innerHTML =
         '<div class="fact">' +
-          (isProb ? esc(m.q) + ' &rarr; ' + esc(m.correct)
+          ((isProb || isGeo) ? esc(m.q) + ' &rarr; ' + esc(m.correct)
                   : arithText(m) + ' = ' + arithAnswer(m)) +
         '</div>' +
         '<div class="said">' + said + '</div>';
@@ -1794,7 +1991,8 @@ function finishSession() {
   // Only a Problems session carries these, so a facts round is sent exactly
   // as it always was.
   if (S.kind !== 'facts') payload.quiz = S.kind;
-  if (isProb) payload.topics = S.topics;
+  if (isProb || isGeo) payload.topics = S.topics;
+  if (isGeo) payload.states = S.states;
   deliver(payload, false);
 
   refreshSettings();     // pick up any dashboard change for the next round
@@ -2071,6 +2269,11 @@ document.addEventListener('keydown', function (ev) {
   // Otherwise Enter also "clicks" whichever keypad button has focus.
   ev.preventDefault();
   press(k);
+});
+
+el('choices').addEventListener('click', function (ev) {
+  var btn = ev.target.closest('button[data-i]');
+  if (btn) choose(Number(btn.getAttribute('data-i')));
 });
 
 el('calc').addEventListener('click', function (ev) {

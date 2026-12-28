@@ -91,28 +91,41 @@ var CONFIG = {
 // calculator, a slow timer). [] means that kid does not get it. These are
 // also what an existing Settings row falls back to while its ProbTopics cell
 // is still blank, i.e. until the dashboard has saved that kid once.
+//
+// geoTopics switches on the Geography quiz the same way (see GEO_TOPICS).
 var DEFAULT_STUDENTS = [
   { key: 'caleb', name: 'Caleb', minFactor: 3, maxFactor: 12,
     problemsPerSession: 20, secondsPerProblem: 12, focus: '',
-    probTopics: ['squares', 'triangles'], probCount: 8, probSeconds: 90 },
+    probTopics: ['squares', 'triangles'], probCount: 8, probSeconds: 90,
+    geoTopics: ['states', 'capitals', 'capstates'], geoSeconds: 10 },
   { key: 'ellie', name: 'Ellie', minFactor: 1, maxFactor: 10,
     problemsPerSession: 10, secondsPerProblem: 20, focus: '',
-    probTopics: [], probCount: 8, probSeconds: 90 },
+    probTopics: [], probCount: 8, probSeconds: 90,
+    geoTopics: ['states', 'capitals', 'capstates'], geoSeconds: 20 },
   { key: 'daniel', name: 'Daniel', minFactor: 2, maxFactor: 12,
     problemsPerSession: 20, secondsPerProblem: 14, focus: '',
-    probTopics: ['algebra', 'squares'], probCount: 8, probSeconds: 90 }
+    probTopics: ['algebra', 'squares'], probCount: 8, probSeconds: 90,
+    geoTopics: ['states', 'capitals', 'capstates'], geoSeconds: 10 }
 ];
 
 // The Problems quiz topics. The quiz generates the questions; this list only
 // decides which topic names are accepted from the dashboard and the quiz.
 var PROB_TOPICS = ['squares', 'triangles', 'algebra'];
 
+// The Geography quiz: name the highlighted state, state -> capital, and
+// capital -> state. Multiple choice, US states only. The questions and the map
+// are in the quiz (geography.js); this only decides which names are accepted.
+var GEO_TOPICS = ['states', 'capitals', 'capstates'];
+var GEO_REGIONS = ['NE', 'S', 'MW', 'W'];
+
 // Every kind of session the quiz can send. '' is the original multiplication
 // round. 'division' and 'addsub' are their own timed drills (never mixed into
 // a multiplication round); 'problems' is the slow quiz with the calculator.
-var QUIZ_KINDS = ['problems', 'division', 'addsub'];
-var QUIZ_LABELS = { problems: 'Problems quiz', division: 'Division', addsub: 'Add & subtract' };
-var QUIZ_TITLES = { problems: 'Math problems', division: 'Math division', addsub: 'Math add/subtract' };
+var QUIZ_KINDS = ['problems', 'division', 'addsub', 'geography'];
+var QUIZ_LABELS = { problems: 'Problems quiz', division: 'Division', addsub: 'Add & subtract',
+                    geography: 'Geography' };
+var QUIZ_TITLES = { problems: 'Math problems', division: 'Math division', addsub: 'Math add/subtract',
+                    geography: 'Geography' };
 // ====================================================================
 
 var HEADERS = [
@@ -130,6 +143,7 @@ var HEADERS = [
                       //     Problems quiz: [{q,correct,given,timeout,topic}, ...]
                       //     Division / add & subtract: [{a,b,op,correct,given,timeout}, ...]
                       //     with op '/', '+' or '-' (a / b, a + b, a - b)
+                      //     Geography: [{q,correct,given,timeout,topic,st}, ...], st = 'IL'
   'Mode',             // L - '' for a mixed round, or the table drilled, e.g. 12
   'Notified',         // M - '' waiting | ISO time sent | 'retry N: why' | 'gave up: why'
                       //     | 'skipped: ...' | 'n/a ...' (stored before the queue existed)
@@ -137,12 +151,15 @@ var HEADERS = [
                       //     | 'not sent: ...' (refused, never retried) | 'retry N: why'
                       //     | 'gave up: why' | 'skipped: ...' | 'n/a ...'
   'Quiz',             // O - '' multiplication | 'problems' | 'division' | 'addsub'
-  'Topics'            // P - Problems quiz only, JSON: {topic: [right, asked]}
+                      //     | 'geography'
+  'Topics',           // P - Problems and Geography, JSON: {topic: [right, asked]}
+  'States'            // Q - Geography only, JSON: {'IL': [right, asked], ...}
 ];
 var COL_NOTIFIED = 13;   // M, 1-based
 var COL_COINS = 14;      // N, 1-based
 var COL_QUIZ = 15;       // O, 1-based
 var COL_TOPICS = 16;     // P, 1-based
+var COL_STATES = 17;     // Q, 1-based
 
 // Focus is appended rather than slotted in before UpdatedAt on purpose: adding
 // a column at the end needs no data shuffling, so an existing Settings tab
@@ -163,7 +180,12 @@ var SETTINGS_HEADERS = [
   'AddSubTens',       // R - 'on' | 'off': about half the problems have ones
                       //     digits that make ten (164 + 46, 230 - 47)
   'DivMin',           // S - division's own range; blank = the
-  'DivMax'            // T - multiplication range (C and D)
+  'DivMax',           // T - multiplication range (C and D)
+  'GeoTopics',        // U - 'states,capitals,capstates' | 'none' | blank = never set
+  'GeoRegions',       // V - 'NE,S,MW,W'; blank = all four
+  'GeoCount',         // W - questions per Geography round
+  'GeoSeconds',       // X - seconds per question there
+  'GeoChoices'        // Y - answers to choose from: 4 or 6
 ];
 
 // Guard rails applied to whatever the dashboard sends.
@@ -174,7 +196,9 @@ var LIMITS = {
   probCount: { min: 3, max: 50 },
   probSeconds: { min: 15, max: 600 },
   addCount: { min: 5, max: 100 },
-  addSeconds: { min: 5, max: 300 }
+  addSeconds: { min: 5, max: 300 },
+  geoCount: { min: 5, max: 50 },
+  geoSeconds: { min: 5, max: 120 }
 };
 
 
@@ -239,7 +263,8 @@ function saveSession_(payload) {
       '',                                 // Notified: waiting
       payload.test === true ? 'n/a (test row)' : '',  // Coins: waiting (a test row earns nothing)
       s.quiz,
-      s.quiz === 'problems' ? JSON.stringify(s.topics) : ''
+      topicList_(s.quiz).length ? JSON.stringify(s.topics) : '',
+      s.quiz === 'geography' ? JSON.stringify(s.states) : ''
     ]);
     var row = sheet.getLastRow();
   } finally {
@@ -337,7 +362,8 @@ function validateSession_(p, settings) {
       missed: missed,
       mode: quiz === '' ? normalizeFocus_(p.mode) : '',
       quiz: quiz,
-      topics: quiz === 'problems' ? cleanTopicTally_(p.topics) : {}
+      topics: cleanTopicTally_(p.topics, topicList_(quiz)),
+      states: quiz === 'geography' ? cleanStateTally_(p.states) : {}
     }
   };
 }
@@ -381,6 +407,7 @@ function quizKind_(value) {
 
 function missCleaner_(quiz) {
   return quiz === 'problems' ? cleanProblemMiss_
+       : quiz === 'geography' ? cleanGeoMiss_
        : quiz === '' ? cleanMiss_ : cleanArithMiss_;
 }
 
@@ -426,18 +453,51 @@ function cleanProblemMiss_(m) {
 }
 
 
-/** {topic: [right, asked]} for known topics only, with sane counts. */
-function cleanTopicTally_(raw) {
+/** A Geography miss: text like a Problems one, plus which state it was about. */
+function cleanGeoMiss_(m) {
+  if (!m || typeof m !== 'object') return null;
+  var q = String(m.q == null ? '' : m.q).slice(0, 80);
+  if (!q) return null;
+  var topic = String(m.topic || '');
+  var st = String(m.st || '');
+  return {
+    q: q,
+    correct: String(m.correct == null ? '' : m.correct).slice(0, 30),
+    given: String(m.given == null ? '' : m.given).slice(0, 30),
+    timeout: !!m.timeout,
+    topic: GEO_TOPICS.indexOf(topic) === -1 ? '' : topic,
+    st: /^[A-Z]{2}$/.test(st) ? st : ''
+  };
+}
+
+
+/** The topic names a kind of session can carry; [] for the plain drills. */
+function topicList_(quiz) {
+  return quiz === 'problems' ? PROB_TOPICS : quiz === 'geography' ? GEO_TOPICS : [];
+}
+
+
+/** {'IL': [right, asked]}: two-letter keys only, so at most a short cell. */
+function cleanStateTally_(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  return cleanTopicTally_(raw, Object.keys(raw).filter(function (k) {
+    return /^[A-Z]{2}$/.test(k);
+  }).slice(0, 50));
+}
+
+
+/** {topic: [right, asked]} for the given topics only, with sane counts. */
+function cleanTopicTally_(raw, topics) {
   var out = {};
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
-  for (var i = 0; i < PROB_TOPICS.length; i++) {
-    var t = raw[PROB_TOPICS[i]];
+  for (var i = 0; i < topics.length; i++) {
+    var t = raw[topics[i]];
     if (!Array.isArray(t)) continue;
     var asked = Math.round(Number(t[1]));
     var right = Math.round(Number(t[0]));
     if (!isFinite(asked) || asked < 1 || asked > CONFIG.MAX_PROBLEMS) continue;
     if (!isFinite(right) || right < 0) right = 0;
-    out[PROB_TOPICS[i]] = [Math.min(right, asked), asked];
+    out[topics[i]] = [Math.min(right, asked), asked];
   }
   return out;
 }
@@ -448,7 +508,7 @@ function cleanTopicTally_(raw) {
  * the value was never set (blank / missing), so the caller can tell "not set
  * yet" from an explicit "none".
  */
-function cleanTopics_(value) {
+function cleanTopics_(value, known) {
   if (value === null || value === undefined) return null;
   var parts;
   if (Array.isArray(value)) {
@@ -459,14 +519,23 @@ function cleanTopics_(value) {
     parts = text.split(/[\s,]+/);
   }
   var out = [];
-  for (var i = 0; i < PROB_TOPICS.length; i++) {
+  for (var i = 0; i < known.length; i++) {
     for (var j = 0; j < parts.length; j++) {
-      if (String(parts[j]).trim().toLowerCase() === PROB_TOPICS[i]) { out.push(PROB_TOPICS[i]); break; }
+      if (String(parts[j]).trim().toLowerCase() === known[i]) { out.push(known[i]); break; }
     }
   }
   return out;
 }
 
+
+/** 'NE,S' cell or ['NE','S'] -> known regions. None chosen means all four. */
+function cleanRegions_(value) {
+  var parts = Array.isArray(value) ? value : String(value == null ? '' : value).split(/[\s,]+/);
+  var out = GEO_REGIONS.filter(function (g) {
+    return parts.some(function (x) { return String(x).trim().toUpperCase() === g; });
+  });
+  return out.length ? out : GEO_REGIONS.slice();
+}
 
 /** 'add,sub' cell or ['add','sub'] -> the known operations, in a fixed order. */
 function cleanOps_(value) {
@@ -535,7 +604,9 @@ function saveSettings_(payload) {
                                  problemsPerSession: 20, secondsPerProblem: 10, focus: '',
                                  probTopics: [], probCount: 8, probSeconds: 90,
                                  division: false, addOps: [], addDigits: [2, 3],
-                                 addCount: 10, addSeconds: 30, addTens: false };
+                                 addCount: 10, addSeconds: 30, addTens: false,
+                                 geoTopics: [], geoRegions: GEO_REGIONS.slice(),
+                                 geoCount: 15, geoSeconds: 10, geoChoices: 4 };
 
     var name = String(incoming.name == null ? base.name : incoming.name).trim().slice(0, 30);
     if (!name) return json_({ ok: false, error: 'name cannot be empty' });
@@ -554,7 +625,7 @@ function saveSettings_(payload) {
       focus: (incoming.focus === undefined) ? (base.focus || '') : normalizeFocus_(incoming.focus),
       probTopics: (incoming.probTopics === undefined)
         ? (base.probTopics || [])
-        : (cleanTopics_(incoming.probTopics) || []),
+        : (cleanTopics_(incoming.probTopics, PROB_TOPICS) || []),
       probCount: clampInt_(incoming.probCount, base.probCount || 8, LIMITS.probCount),
       probSeconds: clampInt_(incoming.probSeconds, base.probSeconds || 90, LIMITS.probSeconds),
       division: (incoming.division === undefined) ? !!base.division : (incoming.division === true),
@@ -564,6 +635,15 @@ function saveSettings_(payload) {
       addCount: clampInt_(incoming.addCount, base.addCount || 10, LIMITS.addCount),
       addSeconds: clampInt_(incoming.addSeconds, base.addSeconds || 30, LIMITS.addSeconds),
       addTens: (incoming.addTens === undefined) ? !!base.addTens : (incoming.addTens === true),
+      geoTopics: (incoming.geoTopics === undefined)
+        ? base.geoTopics
+        : (cleanTopics_(incoming.geoTopics, GEO_TOPICS) || []),
+      geoRegions: (incoming.geoRegions === undefined) ? base.geoRegions
+                                                      : cleanRegions_(incoming.geoRegions),
+      geoCount: clampInt_(incoming.geoCount, base.geoCount, LIMITS.geoCount),
+      geoSeconds: clampInt_(incoming.geoSeconds, base.geoSeconds, LIMITS.geoSeconds),
+      geoChoices: (incoming.geoChoices === undefined) ? base.geoChoices
+                                                      : (Number(incoming.geoChoices) === 6 ? 6 : 4),
       updatedAt: new Date().toISOString()
     };
     var row = current[key];
@@ -633,7 +713,13 @@ function readSettings_() {
       addDigits: digitsOrDefault_(cleanDigits_(r[13])),
       addCount: clampInt_(r[14] === '' ? NaN : r[14], 10, LIMITS.addCount),
       addSeconds: clampInt_(r[15] === '' ? NaN : r[15], 30, LIMITS.addSeconds),
-      addTens: String(r[17] || '').trim().toLowerCase() === 'on'
+      addTens: String(r[17] || '').trim().toLowerCase() === 'on',
+      geoTopics: geoTopicsFromCell_(key, r[20]),
+      geoRegions: cleanRegions_(r[21]),
+      geoCount: clampInt_(r[22] === '' ? NaN : r[22], 15, LIMITS.geoCount),
+      geoSeconds: clampInt_(r[23] === '' ? NaN : r[23],
+                            (defaultStudent_(key) || {}).geoSeconds || 10, LIMITS.geoSeconds),
+      geoChoices: Number(r[24]) === 6 ? 6 : 4
     };
     var row = out[key];
     var second = cleanDigits_(r[16]);
@@ -652,7 +738,7 @@ function digitsOrDefault_(digits) {
 }
 
 
-/** The drill columns (L..T) for one settings row. */
+/** The drill and geography columns (L..Y) for one settings row. */
 function drillCells_(s) {
   return [s.division ? 'on' : 'off',
           (s.addOps && s.addOps.length) ? s.addOps.join(',') : 'none',
@@ -662,7 +748,12 @@ function drillCells_(s) {
           (s.addDigits2 && s.addDigits2.length) ? s.addDigits2.join(',') : '',
           s.addTens ? 'on' : 'off',
           s.divMin || '',
-          s.divMax || ''];
+          s.divMax || '',
+          (s.geoTopics && s.geoTopics.length) ? s.geoTopics.join(',') : 'none',
+          (s.geoRegions || GEO_REGIONS).join(','),
+          s.geoCount || 15,
+          s.geoSeconds || 10,
+          s.geoChoices || 4];
 }
 
 
@@ -672,10 +763,19 @@ function drillCells_(s) {
  * Once saved, an empty choice is written as 'none' and stays off.
  */
 function topicsFromCell_(key, cell) {
-  var topics = cleanTopics_(cell);
+  var topics = cleanTopics_(cell, PROB_TOPICS);
   if (topics !== null) return topics;
   var d = defaultStudent_(key);
   return (d && d.probTopics) ? d.probTopics.slice() : [];
+}
+
+
+/** Same rule for Geography: blank = that kid's default, 'none' = off. */
+function geoTopicsFromCell_(key, cell) {
+  var topics = cleanTopics_(cell, GEO_TOPICS);
+  if (topics !== null) return topics;
+  var d = defaultStudent_(key);
+  return (d && d.geoTopics) ? d.geoTopics.slice() : [];
 }
 
 
@@ -770,9 +870,10 @@ function notify_(s) {
            : (hadIt ? 'had ' + m.given + ', did not press check'
                     : 'typed ' + m.given + ', ran out of time'))
         : (m.given === '' ? 'left blank' : 'said ' + m.given);
+      if (quiz === 'geography') return m.q + ': ' + m.correct + ' (' + said + ')';
       if (isProblems) return m.q + ' = ' + m.correct + ' (' + said + ')';
       return m.a + (m.op || 'x') + m.b + '=' + m.correct + ' (' + said + ')';
-    }).join(isProblems ? '\n' : ', ');
+    }).join(isProblems || quiz === 'geography' ? '\n' : ', ');
   } else {
     body += '\nNo misses.';
   }
@@ -1016,7 +1117,8 @@ var COIN_MULTIPLIER = {
   facts: 1,
   addsub: 1,
   division: 1.2,
-  problems: 1.3
+  problems: 1.3,
+  geography: 1            // multiple choice, so guessing already earns a little
 };
 
 function coinMultiplier_(quiz) {
@@ -1245,7 +1347,10 @@ function doGet(e) {
           missed: missed,
           mode: normalizeFocus_(r[11]),
           quiz: quizKind_(r[COL_QUIZ - 1]),
-          topics: parseTopicCell_(r[COL_TOPICS - 1])
+          topics: parseTally_(r[COL_TOPICS - 1], function (t) {
+            return cleanTopicTally_(t, topicList_(quizKind_(r[COL_QUIZ - 1])));
+          }),
+          states: parseTally_(r[COL_STATES - 1], cleanStateTally_)
         });
       }
     }
@@ -1271,9 +1376,9 @@ function doGet(e) {
 }
 
 
-function parseTopicCell_(cell) {
+function parseTally_(cell, clean) {
   if (!cell) return {};
-  try { return cleanTopicTally_(JSON.parse(String(cell))); } catch (e) { return {}; }
+  try { return clean(JSON.parse(String(cell))); } catch (e) { return {}; }
 }
 
 
