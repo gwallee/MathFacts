@@ -94,7 +94,8 @@
   .quiz.addsub .qi{background:linear-gradient(180deg,#ffd98a,#f0a63a)}
   .quiz.algebra .qi{background:linear-gradient(180deg,#c3b0ff,#8e70f2)}
   .quiz.geometry .qi{background:linear-gradient(180deg,#ffb3d4,#ea6aa6)}
-  .quiz.geography .qi{background:linear-gradient(180deg,#a5e08a,#58ad4c)}
+  .quiz.geo-states .qi{background:linear-gradient(180deg,#a5e08a,#58ad4c)}
+  .quiz.geo-capitals .qi{background:linear-gradient(180deg,#ffb59a,#ee7550)}
   .quiz .qt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
   .quiz .qn{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:19px;font-weight:800;line-height:1.2}
   .quiz .qd{font-size:13px;color:var(--muted);line-height:1.35}
@@ -511,7 +512,7 @@ var CONFIG = (function () {
 // Shown small on the start screen. THE version number: bump it on every
 // deploy (sw.js no longer needs a matching bump — see its header), so a phone
 // running stale code is obvious rather than mysterious.
-var APP_VERSION = 'v1.16';
+var APP_VERSION = 'v1.17';
 
 // Running inside another page — Chore Bank's Math Facts tab. There, the kid is
 // already logged in to Chore Bank as themselves, so the quiz stays on the kid in
@@ -547,6 +548,16 @@ var PROB_CATS = [
    the map are in geography.js; which questions, regions and how many choices
    come from the Sheet. */
 var GEO_TOPICS = ['states', 'capitals', 'capstates'];
+// Two cards, never mixed in one round (Brian: mixing them is harder). As with
+// PROB_CATS, every topic must be in exactly one, and the Sheet still sees plain
+// 'geography' sessions. The star is the usual map symbol for a capital.
+var GEO_CATS = [
+  { id: 'states', name: 'US States', topics: ['states'],
+    icon: '<svg viewBox="0 0 28 28" aria-hidden="true" fill="none" stroke="#04121f" ' +
+          'stroke-width="2.4"><circle cx="14" cy="14" r="11"/><ellipse cx="14" cy="14" ' +
+          'rx="4.8" ry="11"/><path d="M3 14h22"/></svg>' },
+  { id: 'capitals', name: 'US Capitals', topics: ['capitals', 'capstates'], icon: '&#9733;' }
+];
 var GEO_REGIONS = ['NE', 'S', 'MW', 'W'];
 var PROB_ANSWER_CHARS = 7;        // sign and decimal point included
 var PROB_FEEDBACK_MS_WRONG = 2800; // longer: the right answer is worth reading
@@ -977,19 +988,14 @@ function geoOn() {
   return !!(me && me.geoTopics.length && window.US_GEO);
 }
 
-/** '' for the whole country, else e.g. 'NE-S': fewer regions is an easier
-    round, so it keeps its own best (see histKey). */
-function geoCat() {
-  return me.geoRegions.length === GEO_REGIONS.length ? '' : me.geoRegions.join('-');
-}
-
-function geoWords() {
-  var places = me.geoTopics.indexOf('states') !== -1;
-  var caps = me.geoTopics.length > (places ? 1 : 0);
-  var what = places && caps ? 'states &amp; capitals' : places ? 'states' : 'capitals';
-  if (me.geoRegions.length !== 1) return what;
-  // One region: name it, and keep the line short enough not to wrap.
-  return US_GEO.regions[me.geoRegions[0]] + (places && caps ? '' : ' ' + what);
+/** The questions a Geography card asks: that subject's, of the ones this kid has. */
+function geoCatTopics(catId) {
+  for (var i = 0; i < GEO_CATS.length; i++) {
+    if (GEO_CATS[i].id === catId) {
+      return GEO_CATS[i].topics.filter(function (t) { return me.geoTopics.indexOf(t) !== -1; });
+    }
+  }
+  return [];
 }
 
 // geography.js calls this if it arrives after the page is up.
@@ -998,6 +1004,10 @@ window.geographyReady = function () { if (me && !inSession) paintStart(); };
 /** Each quiz keeps its own "last time" and best. */
 function histFocus(kind, cat, focus) {
   if (kind === 'facts') return focus;
+  // Fewer regions is an easier round, so it keeps its own best (see histKey).
+  if (kind === 'geography' && me.geoRegions.length < GEO_REGIONS.length) {
+    cat += '-' + me.geoRegions.join('-');
+  }
   return cat ? kind + '-' + cat : kind;
 }
 
@@ -1064,18 +1074,18 @@ function quizCards() {
     });
   });
 
-  if (geoOn()) {
-    var words = geoWords();
+  if (geoOn()) GEO_CATS.forEach(function (c) {
+    var topics = geoCatTopics(c.id);
+    if (!topics.length) return;
     cards.push({
-      kind: 'geography', cat: geoCat(), cls: 'geography', name: 'Geography',
-      icon: '<svg viewBox="0 0 28 28" aria-hidden="true" fill="none" stroke="#04121f" ' +
-            'stroke-width="2.4"><circle cx="14" cy="14" r="11"/><ellipse cx="14" cy="14" ' +
-            'rx="4.8" ry="11"/><path d="M3 14h22"/></svg>',
-      desc: words.charAt(0).toUpperCase() + words.slice(1) + ' &middot; ' + me.geoCount +
-            ' questions &middot; ' + shortTime(me.geoSeconds),
+      kind: 'geography', cat: c.id, cls: 'geo-' + c.id, name: c.name, icon: c.icon,
+      // One region: name it. The line has to stay short enough not to wrap.
+      desc: (me.geoRegions.length === 1 ? US_GEO.regions[me.geoRegions[0]]
+             : c.id === 'states' ? 'Name it on the map' : 'Capital cities') +
+            ' &middot; ' + me.geoCount + ' questions &middot; ' + shortTime(me.geoSeconds),
       first: 'First time &mdash; give it a try!'
     });
-  }
+  });
   return cards;
 }
 
@@ -1626,11 +1636,11 @@ function geoMap(st) {
                     US_GEO.viewFor(st.code), 'US map with one state highlighted');
 }
 
-function makeGeo(n) {
+function makeGeo(n, topics) {
   var pool = US_GEO.states.filter(function (s) { return me.geoRegions.indexOf(s.region) !== -1; });
   var decks = {}, out = [], prev = '';
   while (out.length < n) {
-    var topic = me.geoTopics[randInt(0, me.geoTopics.length - 1)];
+    var topic = topics[randInt(0, topics.length - 1)];
     if (!decks[topic] || !decks[topic].length) decks[topic] = shuffled(pool);
     var st = decks[topic].pop();
     // Not the same state twice running: "Boise is the capital of which state?"
@@ -1678,14 +1688,17 @@ function startSession(kind, cat) {
   // topics on the dashboard, ask whatever this kid does have.
   var probTopics = isProb ? catTopics(cat) : [];
   if (isProb && !probTopics.length) { probTopics = me.probTopics; cat = ''; }
+  // Same for Geography: fall back to whichever subject is still switched on.
+  if (isGeo && !geoCatTopics(cat).length) cat = cat === 'states' ? 'capitals' : 'states';
+  var geoTopics = isGeo ? geoCatTopics(cat) : [];
   wakeAudio();          // this call is inside the tap, which iOS requires
   S = {
     kind: kind,
-    cat: isProb ? cat : isGeo ? geoCat() : '',
+    cat: isProb ? cat : isGeo ? cat : '',
     problems: isProb ? makeProbSet(me.probCount, probTopics)
             : kind === 'division' ? makeDivision(me.problemsPerSession)
             : kind === 'addsub' ? makeAddSub(me.addCount)
-            : isGeo ? makeGeo(me.geoCount)
+            : isGeo ? makeGeo(me.geoCount, geoTopics)
             : makeProblems(me.problemsPerSession),
     // frozen for the whole session
     seconds: isProb ? me.probSeconds : isGeo ? me.geoSeconds

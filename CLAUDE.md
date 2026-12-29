@@ -270,6 +270,9 @@ three kids, US only for now. Session kind `geography`; its own card and dashboar
 - Wrong answers are plausible on purpose: nearby states, or other cities in the same
   state. No decoy city may be that state's own capital (some share a name with another
   state's capital, e.g. Charleston SC; the choices are deduplicated).
+- **Two cards since v1.17**, US States and US Capitals (`GEO_CATS`), because Brian said
+  mixing them is harder. Quiz-side only, like `PROB_CATS`: rows, settings and the script
+  are unchanged. History keys are `<kid>#geography-<states|capitals>[-regions]`.
 - Each question type deals from a shuffled deck, so no repeats until it runs out, and
   never the same state twice running (one question can answer the next). Not adaptive.
 - One tap answers; taps in the first 250ms are ignored as leftovers from the last question.
@@ -481,6 +484,7 @@ git push origin main && git push origin main:gh-pages
   the new `Code.gs` deployed; everything else is pages only.
 - v1.16 (2026-12-28): Geography quiz (section above). Needs the new `Code.gs` deployed
   before the card appears.
+- v1.17 (2026-12-29): Geography split into US States and US Capitals cards. Pages only.
 - Known, not fixed (from the v1.6 review): `SCRIPT_URL` is public in config.js, so
   with `PARENT_PIN` empty anyone can read all sessions and edit settings. Not requested, do not add unless asked: adaptive/weighted problem
   selection, more Problems topics or difficulty levels, login, per-kid notification topics.

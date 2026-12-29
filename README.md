@@ -216,7 +216,8 @@ that subject's topics.
 
 ### Geography
 
-US states and capitals, multiple choice, on its own card. On for Caleb, Daniel and
+US states and capitals, multiple choice, as two cards that are never mixed: **US
+States** (find the state) and **US Capitals** (both capital questions). On for Caleb, Daniel and
 Ellie as soon as the current `Code.gs` is deployed; off for a kid added later until
 you tick it.
 

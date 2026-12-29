@@ -607,8 +607,11 @@ function quizSection(key, kind) {
       misses += '<span class="pm">' + esc(asked) + ' = ' + esc(m.correct) +
                 ' <em>(' + esc(said) + ')</em></span>';
     });
+    // Geography is two cards on the quiz; say which one this round was.
+    var which = kind !== 'geography' ? ''
+      : !x.topics.states ? 'Capitals' : (x.topics.capitals || x.topics.capstates) ? 'Mixed' : 'States';
     html += '<div class="session"><div class="when">' + esc(when) +
-            '<small>' + mmss(x.elapsed) + ' · ' + secs(x.perProblem) + 's per problem' +
+            '<small>' + (which ? '<b class="mode">' + which + '</b> · ' : '') + mmss(x.elapsed) + ' · ' + secs(x.perProblem) + 's per problem' +
             (x.missed.length ? '' : '<br>') + misses + '</small></div>' +
             '<div class="badge ' + cls + '">' + x.score + '/' + x.total + '</div></div>';
   });
@@ -914,9 +917,9 @@ function settingsCard(key) {
                    'number', 15, 600);
   }
 
-  html += '<div class="subhead">GEOGRAPHY<small>US states and capitals, multiple choice. ' +
-          'Untick all three question types to take it off ' + esc(s.name) +
-          '&rsquo;s start screen.</small></div>';
+  html += '<div class="subhead">GEOGRAPHY<small>Multiple choice, two cards on ' + esc(s.name) +
+          '&rsquo;s start screen: US States (find the state) and US Capitals (the other ' +
+          'two). Untick a card&rsquo;s questions to take it away.</small></div>';
   if (s.geoTopics === undefined) {
     html += '<div class="field"><label>Not available yet<small>The Apps Script is ' +
             'older than this page. Paste the current apps-script/Code.gs into the ' +
